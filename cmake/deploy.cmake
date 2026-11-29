@@ -20,7 +20,13 @@ if(EXISTS "${DST}")
         return()
     endif()
     # A previous .old may still be loaded by a running game: then keep it and pick a fresh name.
-    execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -f "${DST}.old" RESULT_VARIABLE ignored)
+    # Quiet: a failure here is expected while the game holds the old DLL, and MSBuild fails the
+    # build on any output line that says "error".
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -f "${DST}.old" RESULT_VARIABLE ignored OUTPUT_QUIET ERROR_QUIET)
+    file(GLOB stale "${DST}.*.old")
+    foreach(old IN LISTS stale)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -f "${old}" RESULT_VARIABLE ignored OUTPUT_QUIET ERROR_QUIET)
+    endforeach()
     file(RENAME "${DST}" "${DST}.old" RESULT moved NO_REPLACE)
     if(NOT moved EQUAL 0)
         string(TIMESTAMP stamp "%Y%m%d-%H%M%S")

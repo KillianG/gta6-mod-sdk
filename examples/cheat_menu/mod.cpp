@@ -128,7 +128,7 @@ constexpr code_signature ped_damage_signature = {
 constexpr code_signature ped_damage_event_signature = {
     ped_damage_event_rva, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53}};
 
-// First bytes of every function called above, read from game_scarlett_master.exe.
+// First bytes of every function called above, read from the title executable.
 // RIP-relative displacements are position independent, so these match in memory.
 // Hook targets and spawn calls, validated separately so money keeps working if these drift.
 constexpr std::array<code_signature, 3> vehicle_signatures = {{

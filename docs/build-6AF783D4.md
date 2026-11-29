@@ -1,6 +1,6 @@
 # Title build 6AF783D4
 
-Read-only research notes for `game_scarlett_master.exe`. All addresses are
+Read-only research notes for this title build. All addresses are
 relative virtual addresses (RVAs), not process addresses.
 
 ## Identity
@@ -9,7 +9,6 @@ relative virtual addresses (RVAs), not process addresses.
 - Image size: `0B06D000`
 - SHA-256: `E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993`
 - CodeView GUID and age: `2A6912BAEB4F427F4C4C44205044422E1`
-- PDB name: `game_scarlett_master.pdb`
 
 ## Validated string anchors
 

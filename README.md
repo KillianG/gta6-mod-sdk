@@ -1,6 +1,6 @@
 # GTA 6 Mod SDK
 
-A native mod SDK for the Xbox Series title running on PC under
+A native mod SDK that plugs into the mods folder of
 [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA).
 
 Write a mod as a plain x64 DLL against one small C header, drop it in a folder,
@@ -23,8 +23,7 @@ Requirements: Windows x64, Visual Studio 2022 (C++ workload), CMake 3.24+, Git,
 and VIctory **`v2026.11.29.01` or later**, the first version with a native mods
 folder.
 
-1. Clone this repo **into the game folder**, next to `victory.exe` and
-   `game_scarlett_master.exe`:
+1. Clone this repo:
 
    ```powershell
    git clone https://github.com/KillianG/gta6-mod-sdk.git
@@ -48,21 +47,8 @@ folder.
    installing, configure with `-DGTA6_MOD_SDK_DEPLOY=OFF`. To install somewhere
    else, set `-DGTA6_MOD_SDK_DEPLOY_DIR=...`.
 
-3. Start the game:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\gta6-mod-sdk\launch.ps1
-   ```
-
-   Any VIctory start loads the SDK, but `launch.ps1` also turns frame generation
-   off, which the overlay needs (see the limitations below). It assumes
-   `victory.exe` and the game are in the parent folder; pass `-Victory` or
-   `-Game` to point elsewhere.
-
-   After a VIctory or GPU driver update, add **`-Preload`** once. It builds
-   every shader before the game starts (VIctory's `--preload`), so the game
-   doesn't stutter. The result is kept, and Skip or Esc in its window starts
-   the game right away.
+3. Turn frame generation off in VIctory, otherwise the overlay may not show
+   (see the limitations below).
 
 In game, press **F5** for the cheat menu. The log is
 `%LOCALAPPDATA%\victory\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
@@ -171,7 +157,7 @@ deferred to the title's own thread.
 ## Known limitations
 
 - **Frame generation:** its proxy swap chain hides the back buffer the overlay
-  draws into, so `launch.ps1` turns it off. The mods still run with frame
+  draws into, so turn it off. The mods still run with frame
   generation on, but their on-screen text may not show. DLSS upscaling works
   either way.
 - Since the SDK uses VIctory's native mods folder, MFG Unlocker can be loaded

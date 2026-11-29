@@ -100,6 +100,9 @@ constexpr uintptr_t descriptor_matrix_offset = 0x650;
 constexpr uint32_t parked_request_type = 12; // creation request +0x634 for parked (empty) vehicles
 constexpr float spawn_distance = 8.0f;
 constexpr float spawn_clearance = 5.0f; // never drop a vehicle within this of a recent spawn (overlap asserts)
+// Off: create + register never inserts the vehicle into the world, and the title crashes a little
+// later. While off, the row is hidden and no vehicle hook is installed.
+constexpr bool vehicle_spawn_enabled = false;
 
 // God mode. Ped damage entry point (RVA 026D4660): reads the health (0x14062DE50), subtracts the
 // damage, sets the "killed" bit 0x04 of result+0x08 when health reaches 0 (or when result+0x08
@@ -337,6 +340,18 @@ constexpr std::array<menu_item, idx_count> items = {{
     {"Set time", action::set_world_time, true},
 }};
 
+bool row_visible(size_t index) {
+    return index != idx_spawn || vehicle_spawn_enabled;
+}
+
+size_t visible_row_count() {
+    size_t count = 0;
+    for (size_t index = 0; index < items.size(); ++index) {
+        count += row_visible(index) ? 1 : 0;
+    }
+    return count;
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -513,7 +528,7 @@ void try_bind(float delta) {
         }
         image_supported = true;
         god_mode_bound = bind_god_mode();
-        vehicles_bound = bind_vehicles();
+        vehicles_bound = vehicle_spawn_enabled && bind_vehicles();
         money_bound = validate_signatures();
         if (money_bound) {
             log_line("Cheat Menu: wallet bindings validated (base %p)", reinterpret_cast<void*>(image_base));
@@ -1420,7 +1435,7 @@ bool frame_has_rect(const victory_mod_frame* frame) {
 
 void VICTORY_MOD_CALL on_load(const victory_mod_host_api* host) {
     host_api = host;
-    host_api->log(VICTORY_MOD_LOG_INFO, "Cheat Menu 0.9.1 loaded; press F5 to toggle");
+    host_api->log(VICTORY_MOD_LOG_INFO, "Cheat Menu 0.9.2 loaded; press F5 to toggle");
 }
 
 void VICTORY_MOD_CALL on_frame(const victory_mod_frame* frame) {
@@ -1443,10 +1458,14 @@ void VICTORY_MOD_CALL on_frame(const victory_mod_frame* frame) {
     }
 
     if (frame->key_pressed(VK_UP)) {
-        selected_item = selected_item == 0 ? items.size() - 1 : selected_item - 1;
+        do {
+            selected_item = selected_item == 0 ? items.size() - 1 : selected_item - 1;
+        } while (!row_visible(selected_item));
     }
     if (frame->key_pressed(VK_DOWN)) {
-        selected_item = (selected_item + 1) % items.size();
+        do {
+            selected_item = (selected_item + 1) % items.size();
+        } while (!row_visible(selected_item));
     }
     if (const int direction = horizontal_input(frame); direction != 0) {
         adjust_selected(direction, frame->key_down(VK_SHIFT) != 0);
@@ -1505,6 +1524,9 @@ void VICTORY_MOD_CALL on_frame(const victory_mod_frame* frame) {
         text_width(frame, info_size, wallet_line), text_width(frame, info_size, position_line),
         text_width(frame, 16.0f, hint), text_width(frame, 18.0f, status), 420.0f});
     for (size_t index = 0; index < items.size(); ++index) {
+        if (!row_visible(index)) {
+            continue;
+        }
         char label[96];
         char value[96];
         format_row(index, label, sizeof(label), value, sizeof(value));
@@ -1512,7 +1534,7 @@ void VICTORY_MOD_CALL on_frame(const victory_mod_frame* frame) {
             text_width(frame, row_size, label) + text_width(frame, row_size, value) + 80.0f);
     }
     const float panel_width = content_width + padding * 2.0f;
-    const float panel_height = padding * 2.0f + 44.0f + 56.0f + row_height * static_cast<float>(items.size()) + 70.0f;
+    const float panel_height = padding * 2.0f + 44.0f + 56.0f + row_height * static_cast<float>(visible_row_count()) + 70.0f;
     const float left = std::floor((static_cast<float>(frame->width) - panel_width) * 0.5f);
     const float top = std::floor((static_cast<float>(frame->height) - panel_height) * 0.5f);
     const bool has_rect = frame_has_rect(frame);
@@ -1531,6 +1553,9 @@ void VICTORY_MOD_CALL on_frame(const victory_mod_frame* frame) {
     y += 30.0f;
 
     for (size_t index = 0; index < items.size(); ++index) {
+        if (!row_visible(index)) {
+            continue;
+        }
         char label[96];
         char value[96];
         format_row(index, label, sizeof(label), value, sizeof(value));
@@ -1568,7 +1593,7 @@ const victory_mod_descriptor descriptor = {
     sizeof(victory_mod_descriptor),
     VICTORY_MOD_SDK_ABI_VERSION,
     "Cheat Menu",
-    "0.9.1",
+    "0.9.2",
     on_load,
     on_frame,
     on_unload,

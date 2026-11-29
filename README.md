@@ -80,7 +80,7 @@ Arrow keys to move and to change values, **Enter** to run the selected row.
 | Teleport to waypoint | ✅ Works across the whole map; the title streams the destination in |
 | Add money | ✅ Cash goes up at once; the HUD shows it on the next purchase |
 | Set time of day | ✅ |
-| Spawn vehicle | ⚠️ Broken: the vehicle is created but never inserted into the world. **Do not use it, it crashes the game** |
+| Spawn vehicle | ⛔ Hidden for now: the vehicle is created but never inserted into the world, and the game crashes a little later. The code is still there, behind `vehicle_spawn_enabled` in `mod.cpp` |
 | God mode (vehicle), weapons | 🚧 Research in progress |
 
 How the god mode works, and every address it relies on, is written up in

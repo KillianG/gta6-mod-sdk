@@ -20,7 +20,8 @@ and it contains no game files: you need your own copy. Single-player only.
 ## Quick start
 
 Requirements: Windows x64, Visual Studio 2022 (C++ workload), CMake 3.24+, Git,
-and a working VIctory setup (tested with `v2026.11.29.01`).
+and VIctory **`v2026.11.29.01` or later**, the first version with a native mods
+folder.
 
 1. Clone this repo **into the game folder**, next to `victory.exe` and
    `game_scarlett_master.exe`:
@@ -29,32 +30,45 @@ and a working VIctory setup (tested with `v2026.11.29.01`).
    git clone https://github.com/KillianG/gta6-mod-sdk.git
    ```
 
-2. Build the host and the example mods:
+2. Build. The build also installs everything into VIctory's mods folder:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\gta6-mod-sdk\build.ps1
    ```
 
-   CMake fetches pinned versions of MinHook and Dear ImGui. Outputs:
-   `build\Release\VictoryModHost.dll` and `build\Release\mods\CheatMenuMod.dll`.
+   ```
+   %LOCALAPPDATA%\victory\mods\
+     gta6-mod-sdk.dll          the host; VIctory loads it at every start
+     gta6-mod-sdk\             the host loads every DLL in here
+       CheatMenuMod.dll
+       gta6-mod-sdk.log
+   ```
 
-3. Launch the game through the SDK:
+   CMake fetches pinned versions of MinHook and Dear ImGui. To build without
+   installing, configure with `-DGTA6_MOD_SDK_DEPLOY=OFF`. To install somewhere
+   else, set `-DGTA6_MOD_SDK_DEPLOY_DIR=...`.
+
+3. Start the game:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\gta6-mod-sdk\launch.ps1
    ```
 
-   `launch.ps1` runs `victory.exe play` and hands it the host DLL. It assumes
-   `victory.exe` and the game are in the parent folder; pass `-Victory`, `-Game`,
-   or `-HostDll` to point elsewhere.
+   Any VIctory start loads the SDK, but `launch.ps1` also turns frame generation
+   off, which the overlay needs (see the limitations below). It assumes
+   `victory.exe` and the game are in the parent folder; pass `-Victory` or
+   `-Game` to point elsewhere.
 
    After a VIctory or GPU driver update, add **`-Preload`** once. It builds
    every shader before the game starts (VIctory's `--preload`), so the game
    doesn't stutter. The result is kept, and Skip or Esc in its window starts
    the game right away.
 
-In game, press **F5** for the cheat menu. The host writes its log to
-`build\Release\VictoryModSDK.log`.
+In game, press **F5** for the cheat menu. The log is
+`%LOCALAPPDATA%\victory\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
+
+To uninstall, delete `gta6-mod-sdk.dll` and the `gta6-mod-sdk` folder from
+`%LOCALAPPDATA%\victory\mods`.
 
 ## Cheat menu (`examples/cheat_menu`)
 
@@ -74,18 +88,22 @@ How the god mode works, and every address it relies on, is written up in
 
 ## Architecture
 
-- `VictoryModHost.dll` is loaded through VIctory's `VICTORY_MFG_UNLOCKER_DLL`
-  path (see `launch.ps1`).
-- The host loads every DLL in the `mods` folder beside itself. Each mod exports
-  `victory_mod_query` and talks to the host through the stable C ABI in
+- VIctory's native mod loader loads `gta6-mod-sdk.dll` from
+  `%LOCALAPPDATA%\victory\mods`. It does so before the game creates its D3D12
+  device, so the host can hook presentation for the overlay.
+- The host loads every DLL in its `gta6-mod-sdk` subfolder. VIctory does not
+  look into subfolders. Each mod exports `victory_mod_query` and talks to the
+  host through the stable C ABI in
   [`include/victory_mod_sdk.h`](include/victory_mod_sdk.h).
 - D3D12, DXGI, MinHook, and Dear ImGui stay private to the host. Mods link the
   MSVC runtime statically, so the title's older runtime DLLs cannot break
   their C++ ABI.
 - A crashing callback is caught (SEH) and disabled instead of being called again.
-- **Hot reload:** rebuild a mod and press **F9** in game. Mods whose DLL changed
-  are unloaded, their hooks removed, and the new version loaded. If the game
-  holds the file, rename the old DLL to `.dll.old` before building.
+- **Hot reload:** rebuild a mod while the game runs and press **F9** in game.
+  Mods whose DLL changed are unloaded, their hooks removed, and the new
+  version loaded. The build moves the loaded DLL aside as `.dll.old`, which
+  Windows allows, so it never fails on a locked file. A rebuilt host takes
+  effect at the next start.
 
 ### API (ABI version 1)
 
@@ -125,9 +143,10 @@ VICTORY_MOD_EXPORT const victory_mod_descriptor* VICTORY_MOD_CALL victory_mod_qu
 }
 ```
 
-Build it as an x64 DLL, put it in `build\Release\mods`, and launch through
-`launch.ps1`. The easiest start is to copy the `cheat_menu_mod` target in
-`CMakeLists.txt`.
+Build it as an x64 DLL and put it in `%LOCALAPPDATA%\victory\mods\gta6-mod-sdk`.
+The easiest way is to copy the `cheat_menu_mod` target in `CMakeLists.txt`,
+including its `gta6_mod_sdk_deploy(...)` line: every build then installs the
+mod, ready for F9.
 
 `examples/cheat_menu` is the reference mod. It shows signature-checked
 bindings, hooks on title functions, guarded calls into title code, and work
@@ -151,11 +170,12 @@ deferred to the title's own thread.
 
 ## Known limitations
 
-- **MFG Unlocker:** the host uses the same VIctory slot as the MFG Unlocker mod,
-  so you can't run both. Moving to VIctory's new native mods folder
-  (`%LOCALAPPDATA%\victory\mods`, since `v2026.11.29.01`) is next on the list.
-- Frame generation is turned off by `launch.ps1`: its proxy swap chain hides the
-  back buffer the overlay draws into. DLSS upscaling still works.
+- **Frame generation:** its proxy swap chain hides the back buffer the overlay
+  draws into, so `launch.ps1` turns it off. The mods still run with frame
+  generation on, but their on-screen text may not show. DLSS upscaling works
+  either way.
+- Since the SDK uses VIctory's native mods folder, MFG Unlocker can be loaded
+  alongside it.
 - Only one title build is recognized (see above).
 
 ## Contributing

@@ -56,11 +56,20 @@ std::vector<LoadedMod> mods;
 // Hooks installed while a mod callback runs are attributed to that mod (callbacks are serialized).
 std::vector<void*>* hook_sink = nullptr;
 
-std::filesystem::path host_directory() {
+std::filesystem::path host_path() {
     std::wstring path(32768, L'\0');
     const DWORD length = GetModuleFileNameW(host_module, path.data(), static_cast<DWORD>(path.size()));
     path.resize(length);
-    return std::filesystem::path(path).parent_path();
+    return std::filesystem::path(path);
+}
+
+// The SDK's folder: beside the host DLL, named like it (%LOCALAPPDATA%\victory\mods\gta6-mod-sdk.dll
+// -> %LOCALAPPDATA%\victory\mods\gta6-mod-sdk\). It holds the mod DLLs and the log. VIctory's
+// native loader only loads the DLLs at the top of its mods folder, so it loads the host and the
+// host loads these.
+std::filesystem::path sdk_directory() {
+    const std::filesystem::path host = host_path();
+    return host.parent_path() / host.stem();
 }
 
 void VICTORY_MOD_CALL sdk_log(victory_mod_log_level level, const char* message) {
@@ -71,10 +80,13 @@ void VICTORY_MOD_CALL sdk_log(victory_mod_log_level level, const char* message) 
         label = "ERROR";
     }
     const std::string line = std::string("[") + label + "] " + (message ? message : "") + "\r\n";
-    OutputDebugStringA(("[VictoryModSDK] " + line).c_str());
+    OutputDebugStringA(("[gta6-mod-sdk] " + line).c_str());
 
     std::scoped_lock lock(log_mutex);
-    const std::filesystem::path log_path = host_directory() / L"VictoryModSDK.log";
+    const std::filesystem::path directory = sdk_directory();
+    std::error_code ignored;
+    std::filesystem::create_directories(directory, ignored);
+    const std::filesystem::path log_path = directory / (host_path().stem().wstring() + L".log");
     HANDLE file = CreateFileW(
         log_path.c_str(),
         FILE_APPEND_DATA,
@@ -296,7 +308,7 @@ bool safe_on_frame(void(VICTORY_MOD_CALL* callback)(const victory_mod_frame*), c
 }
 
 std::vector<std::filesystem::path> mod_paths() {
-    const std::filesystem::path directory = host_directory() / L"mods";
+    const std::filesystem::path directory = sdk_directory();
     std::error_code error;
     std::vector<std::filesystem::path> paths;
     if (!std::filesystem::is_directory(directory, error)) {

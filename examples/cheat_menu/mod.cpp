@@ -1046,7 +1046,7 @@ void report_spawn_result() {
             static_cast<unsigned long long>(fault_address.load()));
         if (++spawn_faults >= 3) {
             vehicles_bound = false;
-            set_status(tone::bad, "Vehicle spawning disabled after 3 faults in a row (see VictoryModSDK.log)");
+            set_status(tone::bad, "Vehicle spawning disabled after 3 faults in a row (see gta6-mod-sdk.log)");
         } else {
             set_status(tone::bad, "Vehicle spawn faulted (%d/3); try again or pick another model", spawn_faults);
         }
@@ -1071,7 +1071,7 @@ void refresh_wallet() {
     if (!guarded_balance(local_cash_rva, &cash) || !guarded_balance(local_bank_rva, &bank) ||
         !guarded_balance(local_stash_rva, &stash) || !guarded_balance(local_total_rva, &total)) {
         money_faulted = true;
-        set_status(tone::bad, "Money disabled: reading the wallet faulted (see VictoryModSDK.log)");
+        set_status(tone::bad, "Money disabled: reading the wallet faulted (see gta6-mod-sdk.log)");
         return;
     }
     wallet.valid = true;
@@ -1197,7 +1197,7 @@ void add_money() {
     const int result = guarded_collect_money(ped, cash_currency_hash, &scan);
     if (result == 3) {
         money_faulted = true;
-        set_status(tone::bad, "Money disabled: wallet scan faulted (see VictoryModSDK.log)");
+        set_status(tone::bad, "Money disabled: wallet scan faulted (see gta6-mod-sdk.log)");
         return;
     }
     if (result == 1) {

@@ -1,0 +1,15 @@
+# Build outputs and logs
+build/
+*.log
+*.dll.old
+
+# Binaries built from source in this repo
+tools/re-scripts/scan/scan.exe
+*.exe
+
+# Python
+__pycache__/
+*.pyc
+
+# Personal session notes
+docs/RECAP-*.md

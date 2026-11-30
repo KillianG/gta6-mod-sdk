@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -861,8 +862,425 @@ bool install_render_hooks() {
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// External window mode (when external-window.txt is in the SDK's folder).
+//
+// The overlay above draws into the title's back buffers, which frame generation's proxy swap
+// chain does not allow (the device is removed). In this mode nothing of D3D12 or DXGI is hooked:
+// the mods' frames run on this DLL's own thread, and what they draw goes to a click-through,
+// always-on-top window of our own placed over the title's window (GDI, color-keyed). The mods
+// see the same victory_mod_frame; width and height are the title window's client size.
+// ---------------------------------------------------------------------------
+
+struct ExternalCommand {
+    bool text = false;
+    float x = 0.0f;
+    float y = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+    float size = 0.0f;
+    uint32_t color = 0;
+    std::wstring string;
+};
+
+constexpr COLORREF external_key = RGB(0, 0, 1); // drawn as nothing
+constexpr uint32_t external_key_pixel = 1;      // the same as a BGRX pixel
+
+std::vector<ExternalCommand> external_commands;
+HDC external_dc = nullptr;
+std::vector<std::pair<int, HFONT>> external_fonts;
+bool external_repaint = false;
+
+HFONT external_font(float size) {
+    const int height = std::max(8, static_cast<int>(std::lround(size)));
+    for (const auto& [known, font] : external_fonts) {
+        if (known == height) {
+            return font;
+        }
+    }
+    HFONT font = CreateFontW(height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    external_fonts.emplace_back(height, font);
+    return font;
+}
+
+std::wstring external_widen(const char* utf8) {
+    const int length = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+    if (length <= 1) {
+        return {};
+    }
+    std::wstring wide(static_cast<size_t>(length - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide.data(), length);
+    return wide;
+}
+
+void VICTORY_MOD_CALL external_draw_text(float x, float y, float size, uint32_t color, const char* text) {
+    if (!text || !*text) {
+        return;
+    }
+    ExternalCommand command;
+    command.text = true;
+    command.x = x;
+    command.y = y;
+    command.size = size;
+    command.color = color;
+    command.string = external_widen(text);
+    external_commands.push_back(std::move(command));
+}
+
+void VICTORY_MOD_CALL external_draw_rect(float x, float y, float width, float height, uint32_t color) {
+    if (width <= 0.0f || height <= 0.0f) {
+        return;
+    }
+    ExternalCommand command;
+    command.x = x;
+    command.y = y;
+    command.width = width;
+    command.height = height;
+    command.color = color;
+    external_commands.push_back(std::move(command));
+}
+
+SIZE external_text_size(float size, const std::wstring& text) {
+    SIZE extent{};
+    if (external_dc && !text.empty()) {
+        SelectObject(external_dc, external_font(size));
+        GetTextExtentPoint32W(external_dc, text.c_str(), static_cast<int>(text.size()), &extent);
+    }
+    return extent;
+}
+
+void VICTORY_MOD_CALL external_measure_text(float size, const char* text, float* width, float* height) {
+    SIZE extent{};
+    if (text) {
+        extent = external_text_size(size, external_widen(text));
+    }
+    if (width) {
+        *width = static_cast<float>(extent.cx);
+    }
+    if (height) {
+        *height = static_cast<float>(extent.cy);
+    }
+}
+
+LRESULT CALLBACK external_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        BeginPaint(window, &paint);
+        EndPaint(window, &paint);
+        external_repaint = true;
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_NCHITTEST:
+        return HTTRANSPARENT;
+    default:
+        return DefWindowProcW(window, message, wparam, lparam);
+    }
+}
+
+struct ExternalSearch {
+    HWND ours = nullptr;
+    HWND best = nullptr;
+    LONG best_area = 0;
+};
+
+BOOL CALLBACK external_enum(HWND window, LPARAM lparam) {
+    auto* search = reinterpret_cast<ExternalSearch*>(lparam);
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if (process != GetCurrentProcessId() || window == search->ours || !IsWindowVisible(window) ||
+        GetWindow(window, GW_OWNER) != nullptr) {
+        return TRUE;
+    }
+    RECT client{};
+    if (!GetClientRect(window, &client)) {
+        return TRUE;
+    }
+    const LONG area = (client.right - client.left) * (client.bottom - client.top);
+    if (area > search->best_area) {
+        search->best_area = area;
+        search->best = window;
+    }
+    return TRUE;
+}
+
+// The title's window: this process's largest visible top-level window.
+HWND external_title_window(HWND ours) {
+    ExternalSearch search;
+    search.ours = ours;
+    EnumWindows(external_enum, reinterpret_cast<LPARAM>(&search));
+    return search.best_area >= 320 * 200 ? search.best : nullptr;
+}
+
+struct ExternalSurface {
+    HBITMAP bitmap = nullptr;
+    uint32_t* pixels = nullptr;
+    int width = 0;
+    int height = 0;
+};
+
+bool external_surface_fit(ExternalSurface* surface, int width, int height) {
+    if (surface->bitmap && surface->width == width && surface->height == height) {
+        return true;
+    }
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height; // top-down
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(external_dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap || !bits) {
+        return false;
+    }
+    SelectObject(external_dc, bitmap);
+    if (surface->bitmap) {
+        DeleteObject(surface->bitmap);
+    }
+    surface->bitmap = bitmap;
+    surface->pixels = static_cast<uint32_t*>(bits);
+    surface->width = width;
+    surface->height = height;
+    return true;
+}
+
+// What the commands cover, clipped to the surface. Empty when they draw nothing in it.
+RECT external_bounds(const ExternalSurface& surface) {
+    RECT bounds{surface.width, surface.height, 0, 0};
+    for (const auto& command : external_commands) {
+        RECT box{};
+        box.left = static_cast<LONG>(std::floor(command.x));
+        box.top = static_cast<LONG>(std::floor(command.y));
+        if (command.text) {
+            const SIZE extent = external_text_size(command.size, command.string);
+            box.right = box.left + extent.cx + 2;
+            box.bottom = box.top + extent.cy + 2;
+        } else {
+            box.right = static_cast<LONG>(std::ceil(command.x + command.width));
+            box.bottom = static_cast<LONG>(std::ceil(command.y + command.height));
+        }
+        bounds.left = std::min(bounds.left, box.left);
+        bounds.top = std::min(bounds.top, box.top);
+        bounds.right = std::max(bounds.right, box.right);
+        bounds.bottom = std::max(bounds.bottom, box.bottom);
+    }
+    bounds.left = std::clamp<LONG>(bounds.left, 0, surface.width);
+    bounds.top = std::clamp<LONG>(bounds.top, 0, surface.height);
+    bounds.right = std::clamp<LONG>(bounds.right, 0, surface.width);
+    bounds.bottom = std::clamp<LONG>(bounds.bottom, 0, surface.height);
+    return bounds;
+}
+
+uint64_t external_hash() {
+    uint64_t hash = 1469598103934665603ULL;
+    const auto mix = [&hash](const void* data, size_t size) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t i = 0; i < size; ++i) {
+            hash = (hash ^ bytes[i]) * 1099511628211ULL;
+        }
+    };
+    for (const auto& command : external_commands) {
+        mix(&command.text, sizeof(command.text));
+        mix(&command.x, sizeof(float) * 5);
+        mix(&command.color, sizeof(command.color));
+        mix(command.string.data(), command.string.size() * sizeof(wchar_t));
+    }
+    return hash;
+}
+
+void external_render(const ExternalSurface& surface, const RECT& bounds) {
+    GdiFlush();
+    for (LONG y = bounds.top; y < bounds.bottom; ++y) {
+        uint32_t* row = surface.pixels + static_cast<size_t>(y) * surface.width;
+        std::fill(row + bounds.left, row + bounds.right, external_key_pixel);
+    }
+    SetBkMode(external_dc, TRANSPARENT);
+    for (const auto& command : external_commands) {
+        const uint32_t red = (command.color >> 24) & 0xff;
+        const uint32_t green = (command.color >> 16) & 0xff;
+        const uint32_t blue = (command.color >> 8) & 0xff;
+        const uint32_t alpha = command.color & 0xff;
+        if (command.text) {
+            if (alpha < 24) {
+                continue;
+            }
+            SelectObject(external_dc, external_font(command.size));
+            SetTextColor(external_dc, RGB(red, green, blue));
+            TextOutW(external_dc, static_cast<int>(std::lround(command.x)), static_cast<int>(std::lround(command.y)),
+                command.string.c_str(), static_cast<int>(command.string.size()));
+            continue;
+        }
+        GdiFlush();
+        const LONG left = std::clamp<LONG>(static_cast<LONG>(std::floor(command.x)), 0, surface.width);
+        const LONG top = std::clamp<LONG>(static_cast<LONG>(std::floor(command.y)), 0, surface.height);
+        const LONG right = std::clamp<LONG>(static_cast<LONG>(std::ceil(command.x + command.width)), 0, surface.width);
+        const LONG bottom = std::clamp<LONG>(static_cast<LONG>(std::ceil(command.y + command.height)), 0, surface.height);
+        for (LONG y = top; y < bottom; ++y) {
+            uint32_t* row = surface.pixels + static_cast<size_t>(y) * surface.width;
+            for (LONG x = left; x < right; ++x) {
+                const uint32_t under = row[x] == external_key_pixel ? 0 : row[x];
+                const uint32_t b = (blue * alpha + (under & 0xff) * (255 - alpha)) / 255;
+                const uint32_t g = (green * alpha + ((under >> 8) & 0xff) * (255 - alpha)) / 255;
+                const uint32_t r = (red * alpha + ((under >> 16) & 0xff) * (255 - alpha)) / 255;
+                uint32_t pixel = b | (g << 8) | (r << 16);
+                if (pixel == external_key_pixel) {
+                    pixel = 0; // black, not the key
+                }
+                row[x] = pixel;
+            }
+        }
+    }
+    GdiFlush();
+}
+
+void run_external_window() {
+    WNDCLASSEXW window_class{};
+    window_class.cbSize = sizeof(window_class);
+    window_class.lpfnWndProc = external_window_proc;
+    window_class.hInstance = host_module;
+    window_class.lpszClassName = L"Gta6ModSdkExternalWindow";
+    RegisterClassExW(&window_class);
+    HWND window = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+        window_class.lpszClassName, L"gta6-mod-sdk", WS_POPUP, 0, 0, 16, 16, nullptr, nullptr, host_module, nullptr);
+    external_dc = CreateCompatibleDC(nullptr);
+    if (!window || !external_dc) {
+        sdk_log(VICTORY_MOD_LOG_ERROR, "External window could not be created");
+        return;
+    }
+    SetLayeredWindowAttributes(window, external_key, 0, LWA_COLORKEY);
+    sdk_log(VICTORY_MOD_LOG_INFO, "External window mode: no D3D12/DXGI hooks; the menu is drawn in a window of its own");
+
+    ExternalSurface surface;
+    HWND title = nullptr;
+    bool shown = false;
+    uint64_t last_hash = 0;
+    RECT last_place{};
+    auto last_frame = std::chrono::steady_clock::now();
+    auto last_search = last_frame - std::chrono::seconds(10);
+    bool announced = false;
+
+    while (!stopping) {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if ((!title || !IsWindow(title)) && now - last_search > std::chrono::seconds(1)) {
+            last_search = now;
+            title = external_title_window(window);
+            if (title && !announced) {
+                announced = true;
+                sdk_log(VICTORY_MOD_LOG_INFO, "External window: found the title's window");
+            }
+        }
+
+        RECT client{};
+        POINT origin{0, 0};
+        const bool have_title = title && IsWindow(title) && !IsIconic(title) && GetClientRect(title, &client) &&
+            ClientToScreen(title, &origin);
+        const int width = have_title ? client.right - client.left : 0;
+        const int height = have_title ? client.bottom - client.top : 0;
+        const HWND foreground = GetForegroundWindow();
+        const bool active = have_title && width > 0 && height > 0 && (foreground == title || foreground == window);
+
+        const float delta = std::clamp(std::chrono::duration<float>(now - last_frame).count(), 1.0f / 240.0f, 0.1f);
+        last_frame = now;
+        if (active) {
+            poll_keys();
+        } else {
+            previous_keys = current_keys;
+            current_keys.fill(0); // keys typed into other windows are not ours
+        }
+
+        external_commands.clear();
+        const victory_mod_frame frame = {
+            sizeof(victory_mod_frame),
+            static_cast<uint32_t>(std::max(width, 0)),
+            static_cast<uint32_t>(std::max(height, 0)),
+            delta,
+            external_draw_text,
+            external_measure_text,
+            frame_key_down,
+            frame_key_pressed,
+            external_draw_rect,
+        };
+        if (frame_key_pressed(VK_F9)) {
+            reload_changed_mods();
+        }
+        for (auto& mod : mods) {
+            if (!mod.enabled || !mod.descriptor || !mod.descriptor->on_frame) {
+                continue;
+            }
+            hook_sink = &mod.hooks;
+            const bool ok = safe_on_frame(mod.descriptor->on_frame, &frame);
+            hook_sink = nullptr;
+            if (!ok) {
+                mod.enabled = false;
+                sdk_log(VICTORY_MOD_LOG_ERROR, (std::string("Disabled mod after on_frame crash: ") + mod.descriptor->name).c_str());
+            }
+        }
+
+        RECT bounds{};
+        const bool drawable = active && !external_commands.empty() && external_surface_fit(&surface, width, height);
+        if (drawable) {
+            bounds = external_bounds(surface);
+        }
+        if (!drawable || bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
+            if (shown) {
+                ShowWindow(window, SW_HIDE);
+                shown = false;
+                last_hash = 0;
+            }
+        } else {
+            const RECT place{origin.x + bounds.left, origin.y + bounds.top, origin.x + bounds.right, origin.y + bounds.bottom};
+            const uint64_t hash = external_hash();
+            const bool moved = !EqualRect(&place, &last_place);
+            if (hash != last_hash || moved || !shown || external_repaint) {
+                external_repaint = false;
+                external_render(surface, bounds);
+                SetWindowPos(window, HWND_TOPMOST, place.left, place.top, place.right - place.left, place.bottom - place.top,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                if (HDC target = GetDC(window)) {
+                    BitBlt(target, 0, 0, place.right - place.left, place.bottom - place.top, external_dc, bounds.left,
+                        bounds.top, SRCCOPY);
+                    ReleaseDC(window, target);
+                }
+                shown = true;
+                last_hash = hash;
+                last_place = place;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(active ? 16 : 100));
+    }
+    DestroyWindow(window);
+}
+
+bool external_window_wanted() {
+    std::error_code error;
+    return std::filesystem::exists(sdk_directory() / L"external-window.txt", error);
+}
+
 DWORD WINAPI start(LPVOID) {
     sdk_log(VICTORY_MOD_LOG_INFO, "Victory Mod SDK host starting");
+    if (external_window_wanted()) {
+        const MH_STATUS initialized = MH_Initialize();
+        if (initialized != MH_OK && initialized != MH_ERROR_ALREADY_INITIALIZED) {
+            sdk_log(VICTORY_MOD_LOG_ERROR, "Could not initialize MinHook");
+            return 1;
+        }
+        load_mods();
+        sdk_log(VICTORY_MOD_LOG_INFO, "Victory Mod SDK host ready");
+        run_external_window();
+        return 0;
+    }
     if (!install_render_hooks()) {
         sdk_log(VICTORY_MOD_LOG_ERROR, "Could not install D3D12/DXGI hooks");
         return 1;

@@ -48,7 +48,8 @@ folder.
    else, set `-DGTA6_MOD_SDK_DEPLOY_DIR=...`.
 
 3. Turn frame generation off in VIctory, otherwise the overlay may not show
-   (see the limitations below).
+   (see the limitations below). To keep frame generation on, use the
+   [external window](#external-window-mode) instead.
 
 In game, press **F5** for the cheat menu. The log is
 `%LOCALAPPDATA%\victory\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
@@ -90,6 +91,31 @@ How the god mode works, and every address it relies on, is written up in
   version loaded. The build moves the loaded DLL aside as `.dll.old`, which
   Windows allows, so it never fails on a locked file. A rebuilt host takes
   effect at the next start.
+
+### External window mode
+
+The overlay draws into the game's back buffers, which does not work with frame
+generation. As an alternative, the host can draw the mods' text and rectangles
+in a window of its own, placed over the game's window. Nothing of D3D12 or DXGI
+is hooked in this mode, so it does not depend on how the game presents.
+
+To turn it on, create an empty file named `external-window.txt` in
+`%LOCALAPPDATA%\victory\mods\gta6-mod-sdk` and restart the game. Delete the file
+to go back to the overlay. The log says which mode is active.
+
+- Mods need no change: they get the same `victory_mod_frame`, with the game
+  window's client size as width and height.
+- The window is click-through, always on top and never takes focus. It is only
+  as large as what the mods drew, and hidden when they draw nothing.
+- Mods only get key presses, and the window only shows, while the game's window
+  is the foreground window.
+- `on_frame` runs on a thread of the host at about 60 Hz, not on the game's
+  presenting thread.
+- It needs a windowed or borderless game: an exclusive fullscreen game covers
+  it. It does not appear in captures of the game alone.
+- Text is drawn with GDI (Consolas), so it looks plainer than the overlay, and
+  a translucent rectangle blends with what the mods drew under it, not with the
+  game.
 
 ### API (ABI version 1)
 
@@ -159,7 +185,8 @@ deferred to the title's own thread.
 - **Frame generation:** its proxy swap chain hides the back buffer the overlay
   draws into, so turn it off. The mods still run with frame
   generation on, but their on-screen text may not show. DLSS upscaling works
-  either way.
+  either way. [External window mode](#external-window-mode) draws the mods'
+  output without touching the swap chain and works with frame generation on.
 - Since the SDK uses VIctory's native mods folder, MFG Unlocker can be loaded
   alongside it.
 - Only one title build is recognized (see above).

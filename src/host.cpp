@@ -9,6 +9,8 @@
 #include <imgui_impl_dx12.h>
 #include <victory_mod_sdk.h>
 
+#include "host.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -269,6 +271,14 @@ int VICTORY_MOD_CALL sdk_install_hook(void* target, void* detour, void** origina
     return 1;
 }
 
+const victory_game_api* VICTORY_MOD_CALL sdk_game() {
+    return game::api();
+}
+
+const victory_menu_api* VICTORY_MOD_CALL sdk_menu() {
+    return menu::api();
+}
+
 const victory_mod_host_api host_api = {
     sizeof(victory_mod_host_api),
     VICTORY_MOD_SDK_ABI_VERSION,
@@ -279,6 +289,8 @@ const victory_mod_host_api host_api = {
     sdk_install_hook,
     sdk_read_memory,
     sdk_write_memory,
+    sdk_game,
+    sdk_menu,
 };
 
 const victory_mod_descriptor* safe_query(victory_mod_query_fn query) {
@@ -348,14 +360,19 @@ bool load_mod(const std::filesystem::path& path, LoadedMod* out) {
     std::error_code error;
     mod.write_time = std::filesystem::last_write_time(path, error);
     hook_sink = &mod.hooks;
+    menu::set_current(module, descriptor->name);
     const bool loaded = !descriptor->on_load || safe_on_load(descriptor->on_load);
+    menu::set_current(nullptr, nullptr);
     hook_sink = nullptr;
     if (!loaded) {
         mod.enabled = false;
+        menu::remove_owner(module);
         sdk_log(VICTORY_MOD_LOG_ERROR, (std::string("Mod crashed in on_load: ") + descriptor->name).c_str());
+        menu::notify(VICTORY_MENU_BAD, (std::string(descriptor->name) + " crashed while loading").c_str());
     } else {
         const std::string version = descriptor->version ? descriptor->version : "unknown";
         sdk_log(VICTORY_MOD_LOG_INFO, (std::string("Loaded mod: ") + descriptor->name + " " + version).c_str());
+        menu::notify(VICTORY_MENU_GOOD, (std::string(descriptor->name) + " " + version + " loaded").c_str());
     }
     *out = std::move(mod);
     return true;
@@ -401,6 +418,7 @@ void reload_changed_mods() {
         if (mod.descriptor && mod.descriptor->on_unload) {
             safe_on_unload(mod.descriptor->on_unload);
         }
+        menu::remove_owner(mod.module);
         for (void* target : mod.hooks) {
             MH_DisableHook(target);
             MH_RemoveHook(target);
@@ -429,6 +447,36 @@ void reload_changed_mods() {
         }
     }
     sdk_log(VICTORY_MOD_LOG_INFO, ("Hot reload done: " + std::to_string(reloaded) + " mod(s) (re)loaded").c_str());
+    if (reloaded == 0) {
+        menu::notify(VICTORY_MENU_INFO, "Hot reload: nothing new to load");
+    }
+}
+
+int VICTORY_MOD_CALL frame_key_pressed(uint32_t virtual_key);
+
+// One frame for everything that draws or reads keys: the game bindings, each mod's on_frame, then
+// the menu. Runs with overlay_mutex held.
+void run_frame(const victory_mod_frame& frame) {
+    game::frame(frame.delta_seconds);
+    if (frame_key_pressed(VK_F9)) {
+        reload_changed_mods();
+    }
+    for (auto& mod : mods) {
+        if (!mod.enabled || !mod.descriptor || !mod.descriptor->on_frame) {
+            continue;
+        }
+        hook_sink = &mod.hooks;
+        menu::set_current(mod.module, mod.descriptor->name);
+        const bool ok = safe_on_frame(mod.descriptor->on_frame, &frame);
+        menu::set_current(nullptr, nullptr);
+        hook_sink = nullptr;
+        if (!ok) {
+            mod.enabled = false;
+            menu::remove_owner(mod.module);
+            sdk_log(VICTORY_MOD_LOG_ERROR, (std::string("Disabled mod after on_frame crash: ") + mod.descriptor->name).c_str());
+        }
+    }
+    menu::frame(&frame);
 }
 
 void VICTORY_MOD_CALL frame_draw_text(float x, float y, float size, uint32_t color, const char* text) {
@@ -652,21 +700,7 @@ public:
             frame_key_pressed,
             frame_draw_rect,
         };
-        if (frame_key_pressed(VK_F9)) {
-            reload_changed_mods();
-        }
-        for (auto& mod : mods) {
-            if (!mod.enabled || !mod.descriptor || !mod.descriptor->on_frame) {
-                continue;
-            }
-            hook_sink = &mod.hooks;
-            const bool ok = safe_on_frame(mod.descriptor->on_frame, &frame);
-            hook_sink = nullptr;
-            if (!ok) {
-                mod.enabled = false;
-                sdk_log(VICTORY_MOD_LOG_ERROR, (std::string("Disabled mod after on_frame crash: ") + mod.descriptor->name).c_str());
-            }
-        }
+        run_frame(frame);
         ImGui::Render();
 
         D3D12_RESOURCE_BARRIER barrier{};
@@ -867,12 +901,64 @@ DWORD WINAPI start(LPVOID) {
         sdk_log(VICTORY_MOD_LOG_ERROR, "Could not install D3D12/DXGI hooks");
         return 1;
     }
-    load_mods();
+    {
+        // The render thread walks the mods and the menu under this lock.
+        std::scoped_lock lock(overlay_mutex);
+        load_mods();
+    }
     sdk_log(VICTORY_MOD_LOG_INFO, "Victory Mod SDK host ready");
     return 0;
 }
 
 } // namespace
+
+namespace host {
+
+void log(victory_mod_log_level level, const char* message) {
+    sdk_log(level, message);
+}
+
+uintptr_t title_base() {
+    return sdk_title_base();
+}
+
+size_t title_size() {
+    return sdk_title_size();
+}
+
+bool read_memory(uintptr_t address, void* output, size_t size) {
+    return sdk_read_memory(address, output, size) != 0;
+}
+
+bool write_memory(uintptr_t address, const void* data, size_t size) {
+    return sdk_write_memory(address, data, size) != 0;
+}
+
+bool install_hook(void* target, void* detour, void** original) {
+    // The SDK's own hooks belong to no mod: they stay when a mod is reloaded.
+    std::vector<void*>* const sink = hook_sink;
+    hook_sink = nullptr;
+    const bool installed = sdk_install_hook(target, detour, original) != 0;
+    hook_sink = sink;
+    return installed;
+}
+
+void enter_mod(void* owner) {
+    for (auto& mod : mods) {
+        if (mod.module == owner) {
+            hook_sink = &mod.hooks;
+            menu::set_current(owner, mod.descriptor ? mod.descriptor->name : nullptr);
+            return;
+        }
+    }
+}
+
+void leave_mod() {
+    hook_sink = nullptr;
+    menu::set_current(nullptr, nullptr);
+}
+
+} // namespace host
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {

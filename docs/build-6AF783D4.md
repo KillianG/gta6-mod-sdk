@@ -102,10 +102,11 @@ anchors. Legacy world/player signatures also remain absent. The live bindings
 below were found by other means: data breakpoints, memory diffs, and call
 graphs.
 
-## Gameplay bindings (used by the cheat menu)
+## Gameplay bindings (the game API, `src/game`)
 
 All are RVAs (static VA = `0x140000000` + RVA). The image base changes per
-launch. Every function below is signature-checked by the cheat menu before use.
+launch. Every function below is signature-checked by the SDK before use, and
+the feature that needs it reports itself unavailable when the bytes differ.
 
 ### Local player
 
@@ -159,7 +160,7 @@ launch. Every function below is signature-checked by the cheat menu before use.
     `0x026D395B`).
 
   Hooking the handler and returning early for the local player blocks every
-  kind of ped damage. This is the cheat menu's god mode.
+  kind of ped damage. This is `set_god_mode` (`src/game/god_mode.cpp`).
 - Vehicle damage does **not** go through this handler.
 - `0x0191D9B0` is `set_health(entity, float, int)`, called from about 30
   places: scripts, healing, respawn. `0x0062DE50` is `get_health(entity)`.
@@ -186,6 +187,67 @@ launch. Every function below is signature-checked by the cheat menu before use.
   **not** enough: the vehicle is never inserted into the world and the title
   crashes later. Spawning needs a real request to the title's spawner
   (`0x00C2F900`). This is unsolved.
+
+### Weapons (`src/game/weapons.cpp`)
+
+Weapons go through the title's own NPC loadout code, with no write to the
+inventory.
+
+- The title gives NPCs weapons through loadouts (`0x004DD290`). A loadout entry
+  (vtable `0x063951D0`) names an item preset at `+0x1C` and the rounds at
+  `+0x24`, and is turned into an inventory transaction.
+- `give_weapon` hands the player a one-entry loadout of its own. A hook on the
+  loadout lookup (`0x011CF810`) returns it for the SDK's own id only.
+- The player's inventory is normally refused by the loadout gate
+  (`0x004DD0A0`). The gate is forced open for the duration of that one call.
+- The give runs on the title's update thread, from a hook on its per-frame tick
+  (`0x03D816C0`).
+- The weapon list is read from the title: item definitions at
+  `*(image+0x0ABB75A0)` (`+0x58` entries of `0x68` bytes, `+0x60` count; entry
+  `+0x10` type hash, `+0x18` kind, `0xE68A4A98` for weapons), presets at
+  `*(image+0x0AAE38B8)`, names through `text_find` `0x00C3F5D0` in the game's
+  language.
+- Equipped weapons: ped component slot `0x4B`, at `+0x1410`: `+0x78` entry
+  pointers, `+0x88` an 18-byte slot map; each entry's `+0x28` is the item type.
+
+### Unlimited ammo (`src/game/ammo.cpp`)
+
+- The two routines that set a weapon's clip (`0x00DFA360`) and reserve
+  (`0x00DFB290`) are hooked. A write that would lower the count is turned into
+  the present value, for the player's weapons only.
+- Counts live in 20-byte records at `[weapon+0x328]` (`+0x0C` clip, `+0x10`
+  total; count at `+0x330`, current record at `+0x338`). Weapons without the
+  record flag (mask `0x02` of `+0x11CB`) keep an int16 total at `+0x31A`.
+- A weapon is the player's when its ammo store (`weapon+0x348`, vtable
+  `0x06396DB0`) belongs to the player's ped: the store is a part of a larger
+  object whose owner sits just before it (`[store - 8]`). Weapons with no store
+  are left alone.
+
+### Wanted level (`src/game/wanted.cpp`)
+
+`0x04F68B80` maps a ped handle to that ped's crime state.
+
+- A wanted score (`+0x5F28`) is turned into a level (`+0x5F2C`) by
+  `0x009B1440`. The level most of the title reads, at `+0xCC84`, is a copy
+  refreshed every frame by `0x03BB4E00`; writing the copy does nothing lasting.
+- Never wanted drops the player's crimes at two points: where a crime is
+  created (`0x030170D0`, the crime names its culprit through its virtual call
+  at `+0x2F0`) and where a crime is filed against a crime state
+  (`0x02DC30C0`). Crimes against the police only pass the second.
+- A running chase is an object of its own (pool at `image+0x0A02CEB8`, suspect
+  at `+0x2A78`). Never wanted ends the player's chases with the title's own
+  routine (`0x02F483A0`), then resets the crime state with the title's reset
+  (`0x02DC1550`).
+- An officer having the player in sight raises a separate status (`+0x5F84`,
+  `0x00E4F470`), which Never wanted blocks and clears (`0x009B1BA0`).
+- Hide identity empties the score before it becomes a level and resets the
+  crime state whenever something lands on it. It does not drop crimes or end
+  chases.
+- Known gaps: with Never wanted, an officer who is watching the player commit
+  a crime still gives one blinking star until that officer is out of action,
+  and a heat zone that already exists stays. With Hide identity the gun can
+  still be reported; two attempts to clear it failed and are recorded in a
+  comment in `src/game/wanted.cpp`.
 
 ## Fixed allocators
 

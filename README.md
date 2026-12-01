@@ -5,9 +5,12 @@ A native mod SDK that plugs into the mods folder of
 
 Write a mod as a plain x64 DLL against one small C header, drop it in a folder,
 and it gets per-frame callbacks, an on-screen text overlay, keyboard input,
-function hooks, and safe memory access into the running title. It ships with a
-working **cheat menu** (god mode, teleport to waypoint, money, time of day) as a
-real-world example.
+function hooks, and safe memory access into the running title. On top of that
+it has a **game API** (god mode, unlimited ammo, wanted level, weapons, money,
+teleport, time of day) and an in-game **menu** that mods add rows to, so a mod
+never has to know a title address or draw its own panel. The
+[cheat menu](https://github.com/KillianG/gta6-cheat-menu) is a mod built this
+way.
 
 It does not modify the title executable, the title archives, or VIctory itself,
 and it contains no game files: you need your own copy. Single-player only.
@@ -38,8 +41,7 @@ folder.
    ```
    %LOCALAPPDATA%\victory\mods\
      gta6-mod-sdk.dll          the host; VIctory loads it at every start
-     gta6-mod-sdk\             the host loads every DLL in here
-       CheatMenuMod.dll
+     gta6-mod-sdk\             the host loads every DLL in here (your mods)
        gta6-mod-sdk.log
    ```
 
@@ -50,27 +52,52 @@ folder.
 3. Turn frame generation off in VIctory, otherwise the overlay may not show
    (see the limitations below).
 
-In game, press **F5** for the cheat menu. The log is
+The host alone shows nothing: install a mod, for instance the
+[cheat menu](https://github.com/KillianG/gta6-cheat-menu), or build the example
+with `-DGTA6_MOD_SDK_DEPLOY_EXAMPLE=ON`. In game, **F5** opens the menu once a
+mod has added rows to it. The log is
 `%LOCALAPPDATA%\victory\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
 
 To uninstall, delete `gta6-mod-sdk.dll` and the `gta6-mod-sdk` folder from
 `%LOCALAPPDATA%\victory\mods`.
 
-## Cheat menu (`examples/cheat_menu`)
+## Game API
 
-Arrow keys to move and to change values, **Enter** to run the selected row.
+What the SDK can do in the title. A mod gets it with `victory_mod_game(host)`
+and calls plain functions; the addresses, signatures and hooks stay in the SDK
+(`src/game`), so a title update is fixed in one place.
 
-| Feature | Status |
-|---|---|
-| God mode (player) | ✅ Blocks the ped damage event for the local player: bullets, falls, explosions, vehicles. The row shows `blocked/seen` hit counters |
-| Teleport to waypoint | ✅ Works across the whole map; the title streams the destination in |
-| Add money | ✅ Cash goes up at once; the HUD shows it on the next purchase |
-| Set time of day | ✅ |
-| Spawn vehicle | ⛔ Hidden for now: the vehicle is created but never inserted into the world, and the game crashes a little later. The code is still there, behind `vehicle_spawn_enabled` in `mod.cpp` |
-| God mode (vehicle), weapons | 🚧 Research in progress |
+| Feature | Calls | Status |
+|---|---|---|
+| Player | `player_position`, `waypoint`, `teleport_player` | ✅ Teleport works across the whole map, on foot |
+| World clock | `world_time`, `set_world_time` | ✅ |
+| Wallet | `wallet`, `add_cash` | ✅ The HUD counter redraws on the next purchase |
+| God mode | `set_god_mode`, `god_mode`, `god_mode_counters` | ✅ Blocks the ped damage event for the local player: bullets, falls, explosions, vehicles |
+| Unlimited ammo | `set_unlimited_ammo`, `unlimited_ammo`, `unlimited_ammo_counters` | ✅ The player's own weapons only, clip and reserve |
+| Wanted level | `set_wanted_mode`, `wanted_mode`, `wanted_status` | 🚧 Normal, hide identity, never wanted. Works with known gaps, listed in the build notes |
+| Weapons | `weapon_count`, `weapon_info`, `give_weapon`, `give_weapon_result`, `weapon_equipped` | ✅ Every weapon the title defines, named in the game's language |
+| Vehicles | `vehicle_model_count`, `vehicle_model_info`, `spawn_vehicle`, `spawn_vehicle_result` | ⛔ Switched off: the vehicle is created but never inserted into the world, and the game crashes a little later |
 
-How the god mode works, and every address it relies on, is written up in
+`available(feature)` tells whether a feature's code matched this title build.
+Calls return a `victory_game_result`, so a mod can say why something did not
+happen (no player yet, no waypoint, not on foot, ...). How each binding works,
+and every address it relies on, is written up in
 [`docs/build-6AF783D4.md`](docs/build-6AF783D4.md).
+
+## Menu API
+
+One menu for every mod, opened with **F5**. A mod gets it with
+`victory_mod_menu(host)`, adds rows in `on_load`, and is called back when the
+player runs a row (**Enter**) or changes its value (**Left/Right**, **Shift**
+for a large step). The SDK draws the panel, a description line for the
+selected row, a status line, and short notices such as "mod loaded".
+
+- `add_item`: a row with a label, a description and callbacks (`on_activate`,
+  `on_adjust`, `value`, `describe`, `visible`).
+- `add_info`: a line under the title, for a balance or a position.
+- `set_status`, `notify`, `is_open`.
+
+Rows belong to the mod that added them and go away when it unloads.
 
 ## Architecture
 
@@ -93,6 +120,10 @@ How the god mode works, and every address it relies on, is written up in
 
 ### API (ABI version 1)
 
+Additions are append-only: structs carry their size, and the header's
+`victory_mod_game` and `victory_mod_menu` return null on an older host.
+
+- The game API and the menu API above.
 - `on_load`, `on_frame`, `on_unload` callbacks.
 - Text drawing and measuring during `on_frame`; per-frame keyboard state
   (Windows virtual-key codes, down and pressed).
@@ -106,12 +137,28 @@ How the god mode works, and every address it relies on, is written up in
 ```cpp
 #include <victory_mod_sdk.h>
 
-static void VICTORY_MOD_CALL on_load(const victory_mod_host_api* host) {
-    host->log(VICTORY_MOD_LOG_INFO, "My mod loaded");
+static const victory_game_api* game;
+static const victory_menu_api* menu;
+
+static void VICTORY_MOD_CALL toggle_god_mode(void*) {
+    const int on = !game->god_mode();
+    if (game->set_god_mode(on) == VICTORY_GAME_OK) {
+        menu->set_status(VICTORY_MENU_GOOD, on ? "God mode ON" : "God mode OFF");
+    }
 }
 
-static void VICTORY_MOD_CALL on_frame(const victory_mod_frame* frame) {
-    frame->draw_text(40, 40, 32, 0xFFFFFFFF, "my mod");
+static void VICTORY_MOD_CALL on_load(const victory_mod_host_api* host) {
+    game = victory_mod_game(host);
+    menu = victory_mod_menu(host);
+    if (!game || !menu) {
+        return; // older host
+    }
+    victory_menu_item row = {};
+    row.struct_size = sizeof(row);
+    row.label = "God mode";
+    row.description = "You take no damage.";
+    row.on_activate = toggle_god_mode;
+    menu->add_item(&row);
 }
 
 static const victory_mod_descriptor mod = {
@@ -120,7 +167,7 @@ static const victory_mod_descriptor mod = {
     "My Mod",
     "1.0.0",
     on_load,
-    on_frame,
+    nullptr, // on_frame: per-frame work, text and rectangles of your own
     nullptr,
 };
 
@@ -130,13 +177,16 @@ VICTORY_MOD_EXPORT const victory_mod_descriptor* VICTORY_MOD_CALL victory_mod_qu
 ```
 
 Build it as an x64 DLL and put it in `%LOCALAPPDATA%\victory\mods\gta6-mod-sdk`.
-The easiest way is to copy the `cheat_menu_mod` target in `CMakeLists.txt`,
-including its `gta6_mod_sdk_deploy(...)` line: every build then installs the
-mod, ready for F9.
+[`examples/minimal`](examples/minimal/mod.cpp) is this mod with a value column
+and an info line. For a mod in its own repository, see how
+[gta6-cheat-menu](https://github.com/KillianG/gta6-cheat-menu) fetches this
+header at a pinned commit and installs its DLL after each build, ready for F9.
 
-`examples/cheat_menu` is the reference mod. It shows signature-checked
-bindings, hooks on title functions, guarded calls into title code, and work
-deferred to the title's own thread.
+**Adding to the game API.** Something the title can do that the API lacks
+belongs in `src/game`, not in a mod: add the binding there with its signature
+check, expose it at the end of `victory_game_api`, and write it up in the build
+notes. Mods can still use `install_hook`, `scan_title` and the guarded memory
+calls directly while they research one.
 
 ## Reverse-engineering tools
 
@@ -166,9 +216,9 @@ deferred to the title's own thread.
 
 ## Contributing
 
-Issues and PRs are welcome, especially new bindings with their evidence (RVA,
-signature bytes, how it was found). Keep everything signature-checked and
-fail-closed, and say which build you tested on.
+Issues and PRs are welcome, especially new game API functions with their
+evidence (RVA, signature bytes, how it was found). Keep everything
+signature-checked and fail-closed, and say which build you tested on.
 
 ## License
 

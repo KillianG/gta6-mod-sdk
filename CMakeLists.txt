@@ -23,6 +23,14 @@ FetchContent_MakeAvailable(minhook imgui)
 
 add_library(victory_mod_host SHARED
     src/host.cpp
+    src/menu.cpp
+    src/game/core.cpp
+    src/game/wallet.cpp
+    src/game/god_mode.cpp
+    src/game/ammo.cpp
+    src/game/wanted.cpp
+    src/game/weapons.cpp
+    src/game/vehicles.cpp
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -58,10 +66,15 @@ endfunction()
 
 gta6_mod_sdk_deploy(victory_mod_host "${GTA6_MOD_SDK_DEPLOY_DIR}")
 
-add_library(cheat_menu_mod SHARED examples/cheat_menu/mod.cpp)
-target_include_directories(cheat_menu_mod PRIVATE include)
-target_compile_definitions(cheat_menu_mod PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_compile_options(cheat_menu_mod PRIVATE /W4 /EHsc)
-set_target_properties(cheat_menu_mod PROPERTIES OUTPUT_NAME "CheatMenuMod")
+# A minimal mod that uses the game and menu APIs. It is built to keep it compiling, and only
+# installed on request: -DGTA6_MOD_SDK_DEPLOY_EXAMPLE=ON.
+option(GTA6_MOD_SDK_DEPLOY_EXAMPLE "Also install the example mod" OFF)
+add_library(example_mod SHARED examples/minimal/mod.cpp)
+target_include_directories(example_mod PRIVATE include)
+target_compile_definitions(example_mod PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(example_mod PRIVATE /W4 /EHsc)
+set_target_properties(example_mod PROPERTIES OUTPUT_NAME "ExampleMod")
 
-gta6_mod_sdk_deploy(cheat_menu_mod "${GTA6_MOD_SDK_MODS_DIR}")
+if(GTA6_MOD_SDK_DEPLOY_EXAMPLE)
+    gta6_mod_sdk_deploy(example_mod "${GTA6_MOD_SDK_MODS_DIR}")
+endif()

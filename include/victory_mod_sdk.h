@@ -196,7 +196,8 @@ typedef struct victory_game_api {
 
     /* One punch: a hit the local player lands on a ped is lethal, whatever it is (fists, bullets,
      * breaking out of a hold), body armour or not. Against armour the title still shows its
-     * marker for a hit on armour. Hits on the player are not changed, and vehicles are not affected: their damage
+     * marker for a hit on armour. The hit has to land on the ped: one that lands on what the ped
+     * rides (a bicycle) is the vehicle's. Hits on the player are not changed, and vehicles are not affected: their damage
      * does not come through the ped damage event. It rides on the god mode hooks, needs both of
      * them and a third on the handler's direct health write (VICTORY_GAME_UNAVAILABLE otherwise). Counters: lethal hits / damage
      * events seen. Check VICTORY_GAME_API_HAS(game, one_punch_counters). */

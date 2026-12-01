@@ -178,6 +178,9 @@ the feature that needs it reports itself unavailable when the bytes differ.
   the white marker of a hit on armour although the ped dies.
 - Breaking out of an officer's hold counts as a hit the player landed, so it
   is lethal too.
+- Gap: the hit has to land on the ped. A ped on a bicycle dies when the punch
+  reaches the rider, and lives when it lands on the bicycle, which takes the
+  hit as a vehicle.
 - `0x0191D9B0` is `set_health(entity, float, int)`, called from about 30
   places: scripts, healing, respawn. `0x0062DE50` is `get_health(entity)`.
 - Health is stored encrypted, as three entries of `0x44` bytes whose sum is

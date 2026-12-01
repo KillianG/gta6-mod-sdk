@@ -75,7 +75,7 @@ and calls plain functions; the addresses, signatures and hooks stay in the SDK
 | Wallet | `wallet`, `add_cash` | ✅ The HUD counter redraws on the next purchase |
 | God mode | `set_god_mode`, `god_mode`, `god_mode_counters` | ✅ Blocks the ped damage event for the local player: bullets, falls, explosions, vehicles |
 | Unlimited ammo | `set_unlimited_ammo`, `unlimited_ammo`, `unlimited_ammo_counters` | ✅ The player's own weapons only, clip and reserve |
-| Jam their guns | `set_jam_guns`, `jam_guns`, `jam_guns_counters` | ✅ Every weapon that is not the player's runs dry with its next shot, and a reload puts nothing in. No range; only while it is on. Added later: check `VICTORY_GAME_API_HAS(game, jam_guns_counters)` |
+| Jam their guns | `set_jam_guns`, `jam_guns`, `jam_guns_counters` | ✅ Every weapon that is not the player's runs dry with its next shot, and a reload puts nothing in. No range, so allies in a mission lose their guns too; only while it is on. Weapons nobody holds are left alone. Added later: check `VICTORY_GAME_API_HAS(game, jam_guns_counters)` |
 | Wanted level | `set_wanted_mode`, `wanted_mode`, `wanted_status` | 🚧 Normal, hide identity, never wanted. Works with known gaps, listed in the build notes |
 | Weapons | `weapon_count`, `weapon_info`, `give_weapon`, `give_weapon_result`, `weapon_equipped` | ✅ Every weapon the title defines, named in the game's language |
 | Vehicles | `vehicle_model_count`, `vehicle_model_info`, `spawn_vehicle`, `spawn_vehicle_result` | ⛔ Switched off: the vehicle is created but never inserted into the world, and the game crashes a little later |

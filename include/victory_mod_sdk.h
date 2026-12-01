@@ -186,7 +186,8 @@ typedef struct victory_game_api {
 
     /* Jam their guns: every weapon that is not the local player's runs dry with its next shot,
      * and a reload puts nothing in. It holds for the whole world, with no range, and only while
-     * it is on. It rides on the unlimited ammo hooks (VICTORY_GAME_FEATURE_UNLIMITED_AMMO).
+     * it is on: allies in a mission lose their guns too, which may stall a scripted shootout.
+     * A weapon with no known holder (on the ground, being given, mounted) is left alone. It rides on the unlimited ammo hooks (VICTORY_GAME_FEATURE_UNLIMITED_AMMO).
      * Counters: writes emptied / ammo writes seen. Added after the first hosts shipped: check
      * VICTORY_GAME_API_HAS(game, jam_guns_counters) before calling these three. */
     victory_game_result(VICTORY_MOD_CALL* set_jam_guns)(int enabled);

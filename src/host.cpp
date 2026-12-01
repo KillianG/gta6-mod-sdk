@@ -1246,20 +1246,9 @@ void run_external_window() {
             frame_key_pressed,
             external_draw_rect,
         };
-        if (frame_key_pressed(VK_F9)) {
-            reload_changed_mods();
-        }
-        for (auto& mod : mods) {
-            if (!mod.enabled || !mod.descriptor || !mod.descriptor->on_frame) {
-                continue;
-            }
-            hook_sink = &mod.hooks;
-            const bool ok = safe_on_frame(mod.descriptor->on_frame, &frame);
-            hook_sink = nullptr;
-            if (!ok) {
-                mod.enabled = false;
-                sdk_log(VICTORY_MOD_LOG_ERROR, (std::string("Disabled mod after on_frame crash: ") + mod.descriptor->name).c_str());
-            }
+        {
+            std::scoped_lock lock(overlay_mutex); // nothing else takes it in this mode; run_frame expects it
+            run_frame(frame);
         }
 
         RECT bounds{};

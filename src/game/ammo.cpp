@@ -1,4 +1,4 @@
-// Unlimited ammo for the local player's own weapons.
+// Unlimited ammo for the local player's own weapons, and its reverse for everybody else's.
 //
 // A weapon object keeps its counts in 20-byte records at [weapon+0x328] (u16 count at +0x330,
 // current record index at +0x338): +0x0C the clip, +0x10 the total. Weapons without the record
@@ -6,6 +6,10 @@
 // two setters, (weapon, value, record index or -1 for the current one). The hooks below hold the
 // counts of the local player's weapons only: a write that would lower one writes the present
 // value instead, and one that raises it (reload, pickup, a given weapon) goes through unchanged.
+//
+// Jam their guns uses the same two hooks the other way round: a write for a weapon that is not the
+// local player's becomes 0, so the gun runs dry with its next shot and a reload puts nothing in.
+// A gun is only emptied when its count next changes, so everyone gets one last round.
 #include "game.h"
 
 namespace game {
@@ -36,6 +40,9 @@ weapon_set_fn original_weapon_set_total = nullptr;
 std::atomic<bool> unlimited_ammo{false};
 std::atomic<uint32_t> ammo_held{0}; // writes that would have lowered one of the player's counts
 std::atomic<uint32_t> ammo_seen{0}; // setter calls seen while on (any weapon)
+std::atomic<bool> jam_guns{false};
+std::atomic<uint32_t> jam_emptied{0}; // writes for somebody else's weapon turned into 0
+std::atomic<uint32_t> jam_seen{0};    // setter calls seen while on (any weapon)
 // The player's ped, kept by the render thread for the hooks on the title thread.
 std::atomic<uintptr_t> cached_player_ped{0};
 float ped_timer = 0.0f;
@@ -80,15 +87,33 @@ bool weapon_is_players(uintptr_t weapon) {
     return holder && (holder == cached_player_ped.load(std::memory_order_relaxed) || holder == player);
 }
 
-// The value to hand to the title's setter: the present one when the switch is on, the weapon is
-// the local player's and the write would lower the count. Faults let the title's value through.
+// The value to hand to the title's setter. Unlimited ammo: the present one when the weapon is the
+// local player's and the write would lower the count. Jam their guns: 0 when the weapon is not the
+// local player's. Faults let the title's value through.
 int32_t held_ammo(uintptr_t weapon, int32_t value, int32_t record, bool total) {
-    if (!unlimited_ammo.load(std::memory_order_relaxed) || !weapon) {
+    const bool unlimited = unlimited_ammo.load(std::memory_order_relaxed);
+    const bool jam = jam_guns.load(std::memory_order_relaxed);
+    if ((!unlimited && !jam) || !weapon) {
         return value;
     }
-    ammo_seen.fetch_add(1, std::memory_order_relaxed);
+    if (unlimited) {
+        ammo_seen.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (jam) {
+        jam_seen.fetch_add(1, std::memory_order_relaxed);
+    }
     __try {
         if (!weapon_is_players(weapon)) {
+            // Only once the player and their ped are known: until then weapon_is_players says no
+            // for the player's own weapon too, and that one must never be emptied.
+            if (jam && value > 0 && cached_player_ped.load(std::memory_order_relaxed)
+                && *reinterpret_cast<const uintptr_t*>(image_base + local_player_info_rva)) {
+                jam_emptied.fetch_add(1, std::memory_order_relaxed);
+                return 0;
+            }
+            return value;
+        }
+        if (!unlimited) {
             return value;
         }
         int32_t now = 0;
@@ -127,7 +152,7 @@ bool bind_ammo() {
 
 // Render thread: keeps the player's ped for weapon_is_players.
 void ammo_frame(float delta) {
-    if (!unlimited_ammo.load(std::memory_order_relaxed)) {
+    if (!unlimited_ammo.load(std::memory_order_relaxed) && !jam_guns.load(std::memory_order_relaxed)) {
         return;
     }
     ped_timer -= delta;
@@ -161,6 +186,33 @@ void VICTORY_MOD_CALL api_unlimited_ammo_counters(victory_counters* out) {
     if (out) {
         out->acted = ammo_held.load(std::memory_order_relaxed);
         out->seen = ammo_seen.load(std::memory_order_relaxed);
+    }
+}
+
+victory_game_result VICTORY_MOD_CALL api_set_jam_guns(int enabled) {
+    if (!is_available(VICTORY_GAME_FEATURE_UNLIMITED_AMMO)) {
+        return VICTORY_GAME_UNAVAILABLE;
+    }
+    const bool on = enabled != 0;
+    if (on && !jam_guns.load(std::memory_order_relaxed)) {
+        jam_emptied.store(0, std::memory_order_relaxed);
+        jam_seen.store(0, std::memory_order_relaxed);
+        ped_timer = 0.0f;
+    }
+    if (jam_guns.exchange(on, std::memory_order_relaxed) != on) {
+        log("jam their guns %s", on ? "on" : "off");
+    }
+    return VICTORY_GAME_OK;
+}
+
+int VICTORY_MOD_CALL api_jam_guns() {
+    return jam_guns.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+void VICTORY_MOD_CALL api_jam_guns_counters(victory_counters* out) {
+    if (out) {
+        out->acted = jam_emptied.load(std::memory_order_relaxed);
+        out->seen = jam_seen.load(std::memory_order_relaxed);
     }
 }
 

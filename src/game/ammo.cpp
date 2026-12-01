@@ -198,6 +198,11 @@ victory_game_result VICTORY_MOD_CALL api_set_jam_guns(int enabled) {
         jam_emptied.store(0, std::memory_order_relaxed);
         jam_seen.store(0, std::memory_order_relaxed);
         ped_timer = 0.0f;
+        if (!unlimited_ammo.load(std::memory_order_relaxed)) {
+            // Nobody kept the ped current while both switches were off (a load or a change of
+            // character may have replaced it). Nothing is emptied until the next frame reads it.
+            cached_player_ped.store(0, std::memory_order_relaxed);
+        }
     }
     if (jam_guns.exchange(on, std::memory_order_relaxed) != on) {
         log("jam their guns %s", on ? "on" : "off");

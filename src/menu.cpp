@@ -396,7 +396,7 @@ void draw_panel(const victory_mod_frame* frame, const std::vector<Row>& rows, co
     y += 30.0f;
     draw_text(frame, x, y, 16.0f, 0x94A3B8FF, hint.c_str());
     y += 24.0f;
-    draw_text(frame, x, y, 14.0f, 0x64748BFF, keys_note);
+    draw_text(frame, x, y, 14.0f, 0xF5C542FF, keys_note);
 }
 
 int VICTORY_MOD_CALL api_add_item(const victory_menu_item* item) {

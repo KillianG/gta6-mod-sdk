@@ -222,6 +222,18 @@ inventory.
   `0x06396DB0`) belongs to the player's ped: the store is a part of a larger
   object whose owner sits just before it (`[store - 8]`). Weapons with no store
   are left alone.
+- Jam their guns uses the same two hooks the other way round: a write for a
+  weapon that is not the player's becomes 0. It only acts once the player and
+  their ped are known, so the player's own weapon is never taken for somebody
+  else's, and while it is on the ped is read every frame. A gun is emptied when
+  its count next changes, so everyone gets one last round. Police were seen to
+  stop firing after it in game.
+- Only a weapon whose store names a holder other than the player is emptied. A
+  weapon with no store, or a store naming nobody, is left alone, as for
+  unlimited ammo: it may be one being given to the player, lying on the
+  ground, or mounted on a vehicle.
+- It has no range and takes no sides: allies in a mission lose their guns too,
+  which may stall a scripted shootout.
 
 ### Wanted level (`src/game/wanted.cpp`)
 

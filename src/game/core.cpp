@@ -274,6 +274,9 @@ const victory_game_api game_api = {
     api_vehicle_model_info,
     api_spawn_vehicle,
     api_spawn_vehicle_result,
+    api_set_jam_guns,
+    api_jam_guns,
+    api_jam_guns_counters,
 };
 
 } // namespace

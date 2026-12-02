@@ -183,7 +183,20 @@ typedef struct victory_game_api {
     victory_game_result(VICTORY_MOD_CALL* vehicle_model_info)(uint32_t index, victory_vehicle_model* out);
     victory_game_result(VICTORY_MOD_CALL* spawn_vehicle)(uint32_t model_id);
     victory_game_result(VICTORY_MOD_CALL* spawn_vehicle_result)(uint32_t* model_id);
+
+    /* Jam their guns: every weapon that is not the local player's runs dry with its next shot,
+     * and a reload puts nothing in. It holds for the whole world, with no range, and only while
+     * it is on: allies in a mission lose their guns too, which may stall a scripted shootout.
+     * A weapon with no known holder (on the ground, being given, mounted) is left alone. It rides on the unlimited ammo hooks (VICTORY_GAME_FEATURE_UNLIMITED_AMMO).
+     * Counters: writes emptied / ammo writes seen. Added after the first hosts shipped: check
+     * VICTORY_GAME_API_HAS(game, jam_guns_counters) before calling these three. */
+    victory_game_result(VICTORY_MOD_CALL* set_jam_guns)(int enabled);
+    int(VICTORY_MOD_CALL* jam_guns)(void);
+    void(VICTORY_MOD_CALL* jam_guns_counters)(victory_counters* out);
 } victory_game_api;
+
+/* 1 when the host's game API is new enough to have this member (members are added at the end). */
+#define VICTORY_GAME_API_HAS(api, member)     ((api) && (api)->struct_size >= offsetof(victory_game_api, member) + sizeof((api)->member))
 
 /* ---------------------------------------------------------------------------
  * Menu API: the SDK's own in-game menu (F5). A mod adds rows and is called back

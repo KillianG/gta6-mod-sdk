@@ -59,6 +59,10 @@ with `-DGTA6_MOD_SDK_DEPLOY_EXAMPLE=ON`. In game, **F5** opens the menu once a
 mod has added rows to it. The log is
 `%LOCALAPPDATA%\darner\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
 
+With VIctory (Darner's name before `v2026.12.01`), the folder is
+`%LOCALAPPDATA%\victory\mods` instead; build with
+`-DGTA6_MOD_SDK_DEPLOY_DIR=%LOCALAPPDATA%\victory\mods`.
+
 To uninstall, delete `gta6-mod-sdk.dll` and the `gta6-mod-sdk` folder from
 `%LOCALAPPDATA%\darner\mods`.
 

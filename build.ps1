@@ -20,4 +20,4 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $cmake --build $build --config Release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host ("Installed into " + (Join-Path $env:LOCALAPPDATA "victory" | Join-Path -ChildPath "mods") + ": gta6-mod-sdk.dll (host) and the gta6-mod-sdk folder (mods, log)")
+Write-Host ("Installed into " + (Join-Path $env:LOCALAPPDATA "darner" | Join-Path -ChildPath "mods") + ": gta6-mod-sdk.dll (host) and the gta6-mod-sdk folder (mods, log)")

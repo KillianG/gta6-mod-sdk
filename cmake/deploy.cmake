@@ -1,8 +1,8 @@
-# Copies a freshly built DLL into VIctory's mods folder, also while the game runs.
+# Copies a freshly built DLL into Darner's mods folder, also while the game runs.
 # Usage: cmake -DSRC=<built file> -DDST=<installed file> -P deploy.cmake
 #
 # A DLL the game has loaded cannot be overwritten, but it can be renamed: the installed one is
-# moved aside to <name>.dll.old (VIctory and the SDK host only load *.dll), then the new one is
+# moved aside to <name>.dll.old (Darner and the SDK host only load *.dll), then the new one is
 # copied in. Press F9 in game to hot reload a mod; a new host takes effect at the next start.
 cmake_minimum_required(VERSION 3.24)
 

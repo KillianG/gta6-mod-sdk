@@ -1,7 +1,7 @@
 # GTA 6 Mod SDK
 
 A native mod SDK that plugs into the mods folder of
-[VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA).
+Darner (formerly VIctory).
 
 Write a mod as a plain x64 DLL against one small C header, drop it in a folder,
 and it gets per-frame callbacks, an on-screen text overlay, keyboard input,
@@ -12,7 +12,7 @@ never has to know a title address or draw its own panel. The
 [cheat menu](https://github.com/KillianG/gta6-cheat-menu) is a mod built this
 way.
 
-It does not modify the title executable, the title archives, or VIctory itself,
+It does not modify the title executable, the title archives, or Darner itself,
 and it contains no game files: you need your own copy. Single-player only.
 
 > Status: experimental research SDK. Gameplay bindings are tied to one title
@@ -23,7 +23,7 @@ and it contains no game files: you need your own copy. Single-player only.
 ## Quick start
 
 Requirements: Windows x64, Visual Studio 2022 (C++ workload), CMake 3.24+, Git,
-and VIctory **`v2026.11.29.01` or later**, the first version with a native mods
+and Darner, or VIctory **`v2026.11.29.01` or later**, the first version with a native mods
 folder.
 
 1. Clone this repo:
@@ -32,15 +32,15 @@ folder.
    git clone https://github.com/KillianG/gta6-mod-sdk.git
    ```
 
-2. Build. The build also installs everything into VIctory's mods folder:
+2. Build. The build also installs everything into Darner's mods folder:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\gta6-mod-sdk\build.ps1
    ```
 
    ```
-   %LOCALAPPDATA%\victory\mods\
-     gta6-mod-sdk.dll          the host; VIctory loads it at every start
+   %LOCALAPPDATA%\darner\mods\
+     gta6-mod-sdk.dll          the host; Darner loads it at every start
      gta6-mod-sdk\             the host loads every DLL in here (your mods)
        gta6-mod-sdk.log
    ```
@@ -49,7 +49,7 @@ folder.
    installing, configure with `-DGTA6_MOD_SDK_DEPLOY=OFF`. To install somewhere
    else, set `-DGTA6_MOD_SDK_DEPLOY_DIR=...`.
 
-3. Turn frame generation off in VIctory, otherwise the overlay may not show
+3. Turn frame generation off in Darner, otherwise the overlay may not show
    (see the limitations below). To keep frame generation on, use the
    [external window](#external-window-mode) instead.
 
@@ -57,10 +57,10 @@ The host alone shows nothing: install a mod, for instance the
 [cheat menu](https://github.com/KillianG/gta6-cheat-menu), or build the example
 with `-DGTA6_MOD_SDK_DEPLOY_EXAMPLE=ON`. In game, **F5** opens the menu once a
 mod has added rows to it. The log is
-`%LOCALAPPDATA%\victory\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
+`%LOCALAPPDATA%\darner\mods\gta6-mod-sdk\gta6-mod-sdk.log`.
 
 To uninstall, delete `gta6-mod-sdk.dll` and the `gta6-mod-sdk` folder from
-`%LOCALAPPDATA%\victory\mods`.
+`%LOCALAPPDATA%\darner\mods`.
 
 ## Game API
 
@@ -102,10 +102,10 @@ Rows belong to the mod that added them and go away when it unloads.
 
 ## Architecture
 
-- VIctory's native mod loader loads `gta6-mod-sdk.dll` from
-  `%LOCALAPPDATA%\victory\mods`. It does so before the game creates its D3D12
+- Darner's native mod loader loads `gta6-mod-sdk.dll` from
+  `%LOCALAPPDATA%\darner\mods`. It does so before the game creates its D3D12
   device, so the host can hook presentation for the overlay.
-- The host loads every DLL in its `gta6-mod-sdk` subfolder. VIctory does not
+- The host loads every DLL in its `gta6-mod-sdk` subfolder. Darner does not
   look into subfolders. Each mod exports `victory_mod_query` and talks to the
   host through the stable C ABI in
   [`include/victory_mod_sdk.h`](include/victory_mod_sdk.h).
@@ -127,7 +127,7 @@ in a window of its own, placed over the game's window. Nothing of D3D12 or DXGI
 is hooked in this mode, so it does not depend on how the game presents.
 
 To turn it on, create an empty file named `external-window.txt` in
-`%LOCALAPPDATA%\victory\mods\gta6-mod-sdk` and restart the game. Delete the file
+`%LOCALAPPDATA%\darner\mods\gta6-mod-sdk` and restart the game. Delete the file
 to go back to the overlay. The log says which mode is active.
 
 - Mods need no change: they get the same `victory_mod_frame`, with the game
@@ -154,7 +154,7 @@ Additions are append-only: structs carry their size, and the header's
 - Text drawing and measuring during `on_frame`; per-frame keyboard state
   (Windows virtual-key codes, down and pressed).
 - Logging into the host log.
-- The mapped title image (`victory-image-*.dll`): base, size, wildcard byte
+- The mapped title image (`darner-image-*.dll`, or `victory-image-*.dll` under VIctory): base, size, wildcard byte
   pattern scan, guarded memory reads and writes.
 - MinHook detours, owned by the mod and removed when it unloads.
 
@@ -202,7 +202,7 @@ VICTORY_MOD_EXPORT const victory_mod_descriptor* VICTORY_MOD_CALL victory_mod_qu
 }
 ```
 
-Build it as an x64 DLL and put it in `%LOCALAPPDATA%\victory\mods\gta6-mod-sdk`.
+Build it as an x64 DLL and put it in `%LOCALAPPDATA%\darner\mods\gta6-mod-sdk`.
 [`examples/minimal`](examples/minimal/mod.cpp) is this mod with a value column
 and an info line. For a mod in its own repository, see how
 [gta6-cheat-menu](https://github.com/KillianG/gta6-cheat-menu) fetches this
@@ -237,7 +237,7 @@ calls directly while they research one.
   generation on, but their on-screen text may not show. DLSS upscaling works
   either way. [External window mode](#external-window-mode) draws the mods'
   output without touching the swap chain and works with frame generation on.
-- Since the SDK uses VIctory's native mods folder, MFG Unlocker can be loaded
+- Since the SDK uses Darner's native mods folder, MFG Unlocker can be loaded
   alongside it.
 - Only one title build is recognized (see above).
 

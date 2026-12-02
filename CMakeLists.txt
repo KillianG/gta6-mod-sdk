@@ -47,10 +47,11 @@ target_compile_options(victory_mod_host PRIVATE /W4 /EHsc)
 target_link_libraries(victory_mod_host PRIVATE minhook d3dcompiler)
 set_target_properties(victory_mod_host PROPERTIES OUTPUT_NAME "gta6-mod-sdk")
 
-# VIctory (v2026.11.29.01 and later) loads every DLL in %LOCALAPPDATA%/victory/mods. Each build
+# Darner loads every DLL in %LOCALAPPDATA%/darner/mods (VIctory, its name before v2026.12.01:
+# %LOCALAPPDATA%/victory/mods; set GTA6_MOD_SDK_DEPLOY_DIR to it). Each build
 # installs the host there and the mods in its gta6-mod-sdk subfolder, which the host loads.
 file(TO_CMAKE_PATH "$ENV{LOCALAPPDATA}" gta6_local_app_data)
-set(GTA6_MOD_SDK_DEPLOY_DIR "${gta6_local_app_data}/victory/mods" CACHE PATH "VIctory's mods folder")
+set(GTA6_MOD_SDK_DEPLOY_DIR "${gta6_local_app_data}/darner/mods" CACHE PATH "Darner's mods folder")
 option(GTA6_MOD_SDK_DEPLOY "Install the host and mods into GTA6_MOD_SDK_DEPLOY_DIR after each build" ON)
 set(GTA6_MOD_SDK_MODS_DIR "${GTA6_MOD_SDK_DEPLOY_DIR}/gta6-mod-sdk")
 

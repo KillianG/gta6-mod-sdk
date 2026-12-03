@@ -102,6 +102,9 @@ void VICTORY_MOD_CALL api_unlimited_ammo_counters(victory_counters* out);
 victory_game_result VICTORY_MOD_CALL api_set_jam_guns(int enabled);
 int VICTORY_MOD_CALL api_jam_guns();
 void VICTORY_MOD_CALL api_jam_guns_counters(victory_counters* out);
+victory_game_result VICTORY_MOD_CALL api_set_one_punch(int enabled);
+int VICTORY_MOD_CALL api_one_punch();
+void VICTORY_MOD_CALL api_one_punch_counters(victory_counters* out);
 
 victory_game_result VICTORY_MOD_CALL api_set_wanted_mode(victory_wanted_mode mode);
 victory_wanted_mode VICTORY_MOD_CALL api_wanted_mode();

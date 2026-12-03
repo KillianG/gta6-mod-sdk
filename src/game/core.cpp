@@ -277,6 +277,9 @@ const victory_game_api game_api = {
     api_set_jam_guns,
     api_jam_guns,
     api_jam_guns_counters,
+    api_set_one_punch,
+    api_one_punch,
+    api_one_punch_counters,
 };
 
 } // namespace

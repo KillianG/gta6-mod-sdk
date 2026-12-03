@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -63,7 +64,160 @@ constexpr float row_height = 38.0f;
 constexpr float description_size = 17.0f;
 constexpr float padding = 28.0f;
 constexpr float notice_seconds = 6.0f;
-const char* const hint = "Up/Down select   Left/Right change (Shift: large step)   Enter run   F5 close";
+
+// The menu's keys. The defaults are the keys the menu has always had, but the layer the game runs
+// under binds some of them to pad buttons (the arrows to the D-pad, Enter to A), so a press in the
+// menu also reaches the game. menu-keys.txt in the SDK's folder changes them, one "Name = Key" a
+// line; it is written with the defaults the first time, and read again every two seconds, so an
+// edit shows without a restart.
+enum menu_key { key_open, key_up, key_down, key_left, key_right, key_run, key_large, key_count };
+struct key_setting {
+    const char* name;
+    uint32_t fallback;
+    uint32_t code;
+    std::string label; // as written in the file, for the hint line
+};
+key_setting keys[key_count] = {
+    {"Open", VK_F5, VK_F5, "F5"},        {"Up", VK_UP, VK_UP, "Up"},
+    {"Down", VK_DOWN, VK_DOWN, "Down"},  {"Left", VK_LEFT, VK_LEFT, "Left"},
+    {"Right", VK_RIGHT, VK_RIGHT, "Right"}, {"Run", VK_RETURN, VK_RETURN, "Enter"},
+    {"LargeStep", VK_SHIFT, VK_SHIFT, "Shift"},
+};
+const wchar_t* const keys_file = L"menu-keys.txt";
+const char* const keys_template =
+    "# Keys of the mod menu. Edit and save: the menu reads this file again within two seconds.\r\n"
+    "# The game's own key bindings may use the same keys (the arrows are the D-pad, Enter is A),\r\n"
+    "# so a press in the menu also reaches the game. Pick keys the game does not use.\r\n"
+    "# Keys: A-Z, 0-9, F1-F24, Up, Down, Left, Right, Enter, Space, Tab, Esc, Backspace, Shift,\r\n"
+    "# Ctrl, Alt, Insert, Delete, Home, End, PageUp, PageDown, Numpad0-Numpad9, NumpadAdd,\r\n"
+    "# NumpadSubtract, NumpadMultiply, NumpadDivide, NumpadDecimal, or a Windows virtual key\r\n"
+    "# code such as 0x6B. A line that cannot be read keeps the default.\r\n"
+    "# Example for the number pad: Up = Numpad8, Down = Numpad2, Left = Numpad4, Right = Numpad6,\r\n"
+    "# Run = Numpad5.\r\n"
+    "Open = F5\r\n"
+    "Up = Up\r\n"
+    "Down = Down\r\n"
+    "Left = Left\r\n"
+    "Right = Right\r\n"
+    "Run = Enter\r\n"
+    "LargeStep = Shift\r\n";
+std::string hint = "Up/Down select   Left/Right change (Shift: large step)   Enter run   F5 close";
+std::string closed_hint = "F5  Mod menu";
+const char* const keys_note = "Do these keys also move the game? Change them in menu-keys.txt, in the folder with the mods and the log.";
+float keys_timer = 0.0f;
+std::string keys_text; // the file as last read
+
+std::string lower(std::string text) {
+    for (char& c : text) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return text;
+}
+
+std::string trimmed(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t\r");
+    if (first == std::string::npos) {
+        return {};
+    }
+    return text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+}
+
+// 0 when the name is not a key.
+uint32_t key_code(const std::string& written) {
+    const std::string name = lower(written);
+    if (name.size() == 1 && ((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= '0' && name[0] <= '9'))) {
+        return static_cast<uint32_t>(std::toupper(static_cast<unsigned char>(name[0])));
+    }
+    if (name.size() > 2 && name[0] == '0' && name[1] == 'x') {
+        char* end = nullptr;
+        const unsigned long code = std::strtoul(name.c_str() + 2, &end, 16);
+        return *end == 0 && code > 0 && code < 256 ? static_cast<uint32_t>(code) : 0;
+    }
+    if (name.size() >= 2 && name[0] == 'f' && std::isdigit(static_cast<unsigned char>(name[1]))) {
+        char* end = nullptr;
+        const unsigned long number = std::strtoul(name.c_str() + 1, &end, 10);
+        return *end == 0 && number >= 1 && number <= 24 ? VK_F1 + static_cast<uint32_t>(number) - 1 : 0;
+    }
+    if (name.size() == 7 && name.compare(0, 6, "numpad") == 0 && std::isdigit(static_cast<unsigned char>(name[6]))) {
+        return VK_NUMPAD0 + static_cast<uint32_t>(name[6] - '0');
+    }
+    static const struct {
+        const char* name;
+        uint32_t code;
+    } named[] = {
+        {"up", VK_UP}, {"down", VK_DOWN}, {"left", VK_LEFT}, {"right", VK_RIGHT}, {"enter", VK_RETURN},
+        {"return", VK_RETURN}, {"space", VK_SPACE}, {"tab", VK_TAB}, {"esc", VK_ESCAPE}, {"escape", VK_ESCAPE},
+        {"backspace", VK_BACK}, {"shift", VK_SHIFT}, {"ctrl", VK_CONTROL}, {"control", VK_CONTROL}, {"alt", VK_MENU},
+        {"insert", VK_INSERT}, {"delete", VK_DELETE}, {"home", VK_HOME}, {"end", VK_END}, {"pageup", VK_PRIOR},
+        {"pagedown", VK_NEXT}, {"numpadadd", VK_ADD}, {"numpadsubtract", VK_SUBTRACT},
+        {"numpadmultiply", VK_MULTIPLY}, {"numpaddivide", VK_DIVIDE}, {"numpaddecimal", VK_DECIMAL},
+    };
+    for (const auto& entry : named) {
+        if (name == entry.name) {
+            return entry.code;
+        }
+    }
+    return 0;
+}
+
+void rebuild_hints() {
+    hint = keys[key_up].label + "/" + keys[key_down].label + " select   " + keys[key_left].label + "/" +
+           keys[key_right].label + " change (" + keys[key_large].label + ": large step)   " + keys[key_run].label +
+           " run   " + keys[key_open].label + " close";
+    closed_hint = keys[key_open].label + "  Mod menu";
+}
+
+// Reads menu-keys.txt when it changed; writes it with the defaults when there is none.
+void load_keys(float delta) {
+    keys_timer -= delta;
+    if (keys_timer > 0.0f) {
+        return;
+    }
+    keys_timer = 2.0f;
+    std::string text;
+    if (!host::read_sdk_file(keys_file, &text)) {
+        host::write_sdk_file_if_missing(keys_file, keys_template);
+        text = keys_template;
+    }
+    if (text == keys_text) {
+        return;
+    }
+    keys_text = text;
+    for (key_setting& key : keys) {
+        key.code = key.fallback;
+        key.label = key.name == std::string("Open") ? "F5" : key.name == std::string("Run") ? "Enter"
+                    : key.name == std::string("LargeStep") ? "Shift" : key.name;
+    }
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        const std::string line = trimmed(text.substr(start, end - start));
+        start = end + 1;
+        const size_t equals = line.find('=');
+        if (line.empty() || line[0] == '#' || equals == std::string::npos) {
+            continue;
+        }
+        const std::string name = lower(trimmed(line.substr(0, equals)));
+        const std::string written = trimmed(line.substr(equals + 1));
+        const uint32_t code = key_code(written);
+        for (key_setting& key : keys) {
+            if (name == lower(key.name)) {
+                if (code) {
+                    key.code = code;
+                    key.label = written;
+                } else {
+                    host::log(VICTORY_MOD_LOG_WARNING, ("Menu: menu-keys.txt: \"" + written + "\" is not a key; " + key.name +
+                        " keeps its default").c_str());
+                }
+            }
+        }
+    }
+    rebuild_hints();
+    host::log(VICTORY_MOD_LOG_INFO, ("Menu keys: " + hint).c_str());
+}
 
 uint32_t tone_color(victory_menu_tone tone) {
     return tone == VICTORY_MENU_GOOD ? 0x86EFACFF : (tone == VICTORY_MENU_BAD ? 0xFCA5A5FF : 0xFDE68AFF);
@@ -143,9 +297,9 @@ void recount_owners() {
 int horizontal_input(const victory_mod_frame* frame, bool* repeat) {
     *repeat = false;
     int direction = 0;
-    if (frame->key_pressed(VK_LEFT)) {
+    if (frame->key_pressed(keys[key_left].code)) {
         direction = -1;
-    } else if (frame->key_pressed(VK_RIGHT)) {
+    } else if (frame->key_pressed(keys[key_right].code)) {
         direction = 1;
     }
     if (direction != 0) {
@@ -153,7 +307,7 @@ int horizontal_input(const victory_mod_frame* frame, bool* repeat) {
         repeat_timer = 0.4f;
         return direction;
     }
-    const int held = frame->key_down(VK_LEFT) ? -1 : (frame->key_down(VK_RIGHT) ? 1 : 0);
+    const int held = frame->key_down(keys[key_left].code) ? -1 : (frame->key_down(keys[key_right].code) ? 1 : 0);
     if (held == 0 || held != repeat_direction) {
         repeat_direction = 0;
         return 0;
@@ -186,8 +340,9 @@ struct Row {
 void draw_panel(const victory_mod_frame* frame, const std::vector<Row>& rows, const std::vector<std::string>& info_lines,
     const char* description) {
     const char* title = several_owners ? "MODS" : items.front().owner_name.c_str();
-    float content_width = (std::max)({text_width(frame, title_size, title), text_width(frame, 16.0f, hint),
-        text_width(frame, 18.0f, status.c_str()), text_width(frame, description_size, description), 420.0f});
+    float content_width = (std::max)({text_width(frame, title_size, title), text_width(frame, 16.0f, hint.c_str()),
+        text_width(frame, 14.0f, keys_note), text_width(frame, 18.0f, status.c_str()),
+        text_width(frame, description_size, description), 420.0f});
     for (const auto& line : info_lines) {
         content_width = (std::max)(content_width, text_width(frame, info_size, line.c_str()));
     }
@@ -203,7 +358,7 @@ void draw_panel(const victory_mod_frame* frame, const std::vector<Row>& rows, co
     const float info_height = info_lines.empty() ? 0.0f : 26.0f * static_cast<float>(info_lines.size()) + 4.0f;
     const float panel_width = content_width + padding * 2.0f;
     const float panel_height =
-        padding * 2.0f + 44.0f + info_height + row_height * static_cast<float>(rows.size()) + 98.0f;
+        padding * 2.0f + 44.0f + info_height + row_height * static_cast<float>(rows.size()) + 120.0f;
     const float left = std::floor((static_cast<float>(frame->width) - panel_width) * 0.5f);
     const float top = std::floor((static_cast<float>(frame->height) - panel_height) * 0.5f);
     frame->draw_rect(left, top, panel_width, panel_height, 0x0B1220E6);
@@ -239,7 +394,9 @@ void draw_panel(const victory_mod_frame* frame, const std::vector<Row>& rows, co
     // A flash, so every key press is visibly acknowledged.
     draw_text(frame, x, y, 18.0f, status_age < 0.25f ? 0xFFFFFFFF : tone_color(status_tone), status.c_str());
     y += 30.0f;
-    draw_text(frame, x, y, 16.0f, 0x94A3B8FF, hint);
+    draw_text(frame, x, y, 16.0f, 0x94A3B8FF, hint.c_str());
+    y += 24.0f;
+    draw_text(frame, x, y, 14.0f, 0xF5C542FF, keys_note);
 }
 
 int VICTORY_MOD_CALL api_add_item(const victory_menu_item* item) {
@@ -332,12 +489,13 @@ void frame(const victory_mod_frame* frame) {
     if (items.empty()) {
         return;
     }
-    if (frame->key_pressed(VK_F5)) {
+    load_keys(frame->delta_seconds);
+    if (frame->key_pressed(keys[key_open].code)) {
         open = !open;
         panel_width_floor = 0.0f;
     }
     if (!open) {
-        draw_text(frame, 24.0f, static_cast<float>(frame->height) - 36.0f, 18.0f, 0xA7B0C0FF, "F5  Mod menu");
+        draw_text(frame, 24.0f, static_cast<float>(frame->height) - 36.0f, 18.0f, 0xA7B0C0FF, closed_hint.c_str());
         return;
     }
 
@@ -356,10 +514,10 @@ void frame(const victory_mod_frame* frame) {
     }
     if (!rows.empty() && !faulted_owner) {
         selected = (std::min)(selected, rows.size() - 1);
-        if (frame->key_pressed(VK_UP)) {
+        if (frame->key_pressed(keys[key_up].code)) {
             selected = selected == 0 ? rows.size() - 1 : selected - 1;
         }
-        if (frame->key_pressed(VK_DOWN)) {
+        if (frame->key_pressed(keys[key_down].code)) {
             selected = (selected + 1) % rows.size();
         }
         // Copied: a callback may add rows, which moves the items.
@@ -369,11 +527,11 @@ void frame(const victory_mod_frame* frame) {
         if (const int direction = horizontal_input(frame, &repeat); direction != 0 && chosen.on_adjust) {
             call_arguments arguments;
             arguments.direction = direction;
-            arguments.large = frame->key_down(VK_SHIFT) ? 1 : 0;
+            arguments.large = frame->key_down(keys[key_large].code) ? 1 : 0;
             arguments.repeat = repeat ? 1 : 0;
             call_mod(owner, call::adjust, &chosen, chosen.user, &arguments);
         }
-        if (frame->key_pressed(VK_RETURN) && chosen.on_activate && !faulted_owner) {
+        if (frame->key_pressed(keys[key_run].code) && chosen.on_activate && !faulted_owner) {
             call_mod(owner, call::activate, &chosen, chosen.user, nullptr);
         }
     }

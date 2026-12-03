@@ -98,6 +98,31 @@ player runs a row (**Enter**) or changes its value (**Left/Right**, **Shift**
 for a large step). The SDK draws the panel, a description line for the
 selected row, a status line, and short notices such as "mod loaded".
 
+### Menu keys
+
+The menu only reads the keyboard; it does not take keys away from the game.
+The layer binds the arrow keys to the D-pad and Enter to the A button, so a
+press in the menu also reaches the game. To use other keys, edit
+`menu-keys.txt` in the SDK's folder (the one with the mods and the log). The
+host writes it with the defaults the first time it runs and reads it again
+within two seconds of a change, so no restart is needed.
+
+```
+Open = F5
+Up = Up
+Down = Down
+Left = Left
+Right = Right
+Run = Enter
+LargeStep = Shift
+```
+
+A key is `A`-`Z`, `0`-`9`, `F1`-`F24`, a name (`Up`, `Enter`, `Space`, `Tab`,
+`Shift`, `Ctrl`, `Alt`, `Insert`, `Home`, `PageUp`, `Numpad0`-`Numpad9`,
+`NumpadAdd`, ...) or a Windows virtual key code such as `0x6B`. A line that
+cannot be read keeps its default and is named in the log. The hint line at the
+bottom of the menu shows the keys in use. F9 (hot reload) is not part of this.
+
 - `add_item`: a row with a label, a description and callbacks (`on_activate`,
   `on_adjust`, `value`, `describe`, `visible`).
 - `add_info`: a line under the title, for a balance or a position.

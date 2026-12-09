@@ -162,6 +162,25 @@ the feature that needs it reports itself unavailable when the bytes differ.
   Hooking the handler and returning early for the local player blocks every
   kind of ped damage. This is `set_god_mode` (`src/game/god_mode.cpp`).
 - Vehicle damage does **not** go through this handler.
+- One punch: the event keeps the ped handle of whoever is behind the hit at
+  `+0x60` (found there in 36 of 36 hits the player landed, punches and
+  bullets). When that is the local player and the victim is somebody else, the
+  hit is made lethal on both ways the handler writes health: the damage passed
+  to `0x026D4660` becomes one no health survives (a punch goes this way), and
+  the health `0x0191D850` is about to write becomes 0 (a bullet goes this way;
+  26 of 38 lethal writes in a test). Without the second, a shot to the leg only
+  disables the ped, as the title intends.
+- A hit that body armour takes writes no health at all, so neither change
+  applies and the ped lives. After such an event the ped's health is set to 0
+  with `set_health` (`0x0191D9B0`, the routine the direct write ends in). In a
+  test 13 of 61 lethal hits were finished off this way, on police with body
+  armour and on SWAT. The title has chosen its hit marker by then, so it shows
+  the white marker of a hit on armour although the ped dies.
+- Breaking out of an officer's hold counts as a hit the player landed, so it
+  is lethal too.
+- Gap: the hit has to land on the ped. A ped on a bicycle dies when the punch
+  reaches the rider, and lives when it lands on the bicycle, which takes the
+  hit as a vehicle.
 - `0x0191D9B0` is `set_health(entity, float, int)`, called from about 30
   places: scripts, healing, respawn. `0x0062DE50` is `get_health(entity)`.
 - Health is stored encrypted, as three entries of `0x44` bytes whose sum is

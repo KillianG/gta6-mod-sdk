@@ -78,6 +78,7 @@ and calls plain functions; the addresses, signatures and hooks stay in the SDK
 | World clock | `world_time`, `set_world_time` | ✅ |
 | Wallet | `wallet`, `add_cash` | ✅ The HUD counter redraws on the next purchase |
 | God mode | `set_god_mode`, `god_mode`, `god_mode_counters` | ✅ Blocks the ped damage event for the local player: bullets, falls, explosions, vehicles |
+| One punch | `set_one_punch`, `one_punch`, `one_punch_counters` | ✅ A hit the player lands on a ped is lethal: fists, bullets, breaking out of a hold; body armour and SWAT included (the hit marker stays the one for armour). The hit has to land on the ped, not on a bicycle they ride. Hits on the player are unchanged; vehicles are not affected. Added later: check `VICTORY_GAME_API_HAS(game, one_punch_counters)` |
 | Unlimited ammo | `set_unlimited_ammo`, `unlimited_ammo`, `unlimited_ammo_counters` | ✅ The player's own weapons only, clip and reserve |
 | Jam their guns | `set_jam_guns`, `jam_guns`, `jam_guns_counters` | ✅ Every weapon that is not the player's runs dry with its next shot, and a reload puts nothing in. No range, so allies in a mission lose their guns too; only while it is on. Weapons nobody holds are left alone. Added later: check `VICTORY_GAME_API_HAS(game, jam_guns_counters)` |
 | Wanted level | `set_wanted_mode`, `wanted_mode`, `wanted_status` | 🚧 Normal, hide identity, never wanted. Works with known gaps, listed in the build notes |

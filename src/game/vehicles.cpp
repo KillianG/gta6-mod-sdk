@@ -199,7 +199,7 @@ uintptr_t fault_address = 0;
 int record_fault(EXCEPTION_POINTERS* info) {
     fault_code = info->ExceptionRecord->ExceptionCode;
     const auto at = reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);
-    fault_rva = at >= image_base && at < image_base + expected_image_size ? at - image_base : at;
+    fault_rva = at >= image_base && at < image_base + built_image_size ? at - image_base : at;
     fault_address = info->ExceptionRecord->NumberParameters >= 2
         ? static_cast<uintptr_t>(info->ExceptionRecord->ExceptionInformation[1])
         : 0;

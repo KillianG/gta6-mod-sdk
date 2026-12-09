@@ -1344,6 +1344,37 @@ bool write_memory(uintptr_t address, const void* data, size_t size) {
     return sdk_write_memory(address, data, size) != 0;
 }
 
+bool read_sdk_file(const wchar_t* name, std::string* text) {
+    const std::filesystem::path path = sdk_directory() / name;
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    char buffer[4096]; // a settings file, not a document: the rest is ignored
+    DWORD got = 0;
+    const BOOL ok = ReadFile(file, buffer, sizeof(buffer), &got, nullptr);
+    CloseHandle(file);
+    if (!ok) {
+        return false;
+    }
+    text->assign(buffer, got);
+    return true;
+}
+
+void write_sdk_file_if_missing(const wchar_t* name, const std::string& text) {
+    std::error_code ignored;
+    std::filesystem::create_directories(sdk_directory(), ignored);
+    const std::filesystem::path path = sdk_directory() / name;
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return; // it is there already, or the folder cannot be written
+    }
+    DWORD written = 0;
+    WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    CloseHandle(file);
+}
+
 bool install_hook(void* target, void* detour, void** original) {
     // The SDK's own hooks belong to no mod: they stay when a mod is reloaded.
     std::vector<void*>* const sink = hook_sink;

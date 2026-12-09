@@ -117,8 +117,9 @@ uintptr_t VICTORY_MOD_CALL sdk_title_base() {
         do {
             const std::wstring name = entry.szModule;
             // The loader names the title image after itself: "victory-image-*.dll", or
-            // "darner-image-*.dll" since its rename (v2026.12.01).
-            if ((name.starts_with(L"victory-image-") || name.starts_with(L"darner-image-")) && name.ends_with(L".dll")) {
+            // "darner-image-*.dll" since its rename (v2026.12.01). The larp loader
+            // (https://buildwatch.online) uses "larp-image-*.dll" in the same way.
+            if ((name.starts_with(L"victory-image-") || name.starts_with(L"darner-image-") || name.starts_with(L"larp-image-")) && name.ends_with(L".dll")) {
                 result = reinterpret_cast<uintptr_t>(entry.modBaseAddr);
                 break;
             }

@@ -6,7 +6,9 @@ relative virtual addresses (RVAs), not process addresses.
 ## Identity
 
 - PE timestamp: `6AF783D4`
-- Image size: `0B06D000`
+- Image size: `0B06D000` as built. The loader can map a larger image depending on its
+  settings (`0B0A0000` was reported), so the SDK checks the PE timestamp and the place and
+  size of `.text`, `.rdata` and `.data`, where every RVA below points, instead of the size.
 - SHA-256: `E95020B2FA4A721DB3DF59FDECF75621730AC559D8835252F6C3B658D5A08993`
 - CodeView GUID and age: `2A6912BAEB4F427F4C4C44205044422E1`
 

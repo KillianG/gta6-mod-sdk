@@ -1,6 +1,7 @@
 // Binding to the title image, the local player, teleport, the world clock, and the API table.
 #include "game.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -77,6 +78,52 @@ void bind_world_clock() {
     }
 }
 
+// True when the mapped image is title build 6AF783D4: its PE timestamp, and the sections every
+// RVA points into at the same place and size. Otherwise logs what was found, so that a report
+// carries enough to tell what the loader mapped.
+bool title_layout_matches(uintptr_t base) {
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!read(base, &dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        !read(base + static_cast<uint32_t>(dos.e_lfanew), &nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
+        nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+        warn("unsupported title build (no readable PE header); every game feature is locked");
+        return false;
+    }
+    const uintptr_t section_table = base + static_cast<uint32_t>(dos.e_lfanew) +
+        offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    std::array<IMAGE_SECTION_HEADER, 16> sections{};
+    const size_t count = (std::min)(static_cast<size_t>(nt.FileHeader.NumberOfSections), sections.size());
+    if (!host::read_memory(section_table, sections.data(), count * sizeof(IMAGE_SECTION_HEADER))) {
+        warn("unsupported title build (no readable section table); every game feature is locked");
+        return false;
+    }
+
+    bool matches = nt.FileHeader.TimeDateStamp == expected_timestamp && count >= expected_sections.size();
+    for (size_t i = 0; matches && i < expected_sections.size(); ++i) {
+        const auto& found = sections[i];
+        const auto& expected = expected_sections[i];
+        matches = std::memcmp(found.Name, expected.name, sizeof(found.Name)) == 0 &&
+            found.VirtualAddress == expected.rva && found.Misc.VirtualSize == expected.size;
+    }
+    if (matches) {
+        if (nt.OptionalHeader.SizeOfImage != built_image_size) {
+            log("title image is %08X bytes (the loader's settings change it); its sections match build %08X",
+                nt.OptionalHeader.SizeOfImage, expected_timestamp);
+        }
+        return true;
+    }
+
+    warn("unsupported title build (timestamp %08X, image size %08X, %u sections); every game feature is locked",
+        nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage, nt.FileHeader.NumberOfSections);
+    for (size_t i = 0; i < count; ++i) {
+        char name[9]{};
+        std::memcpy(name, sections[i].Name, sizeof(sections[i].Name));
+        warn("  section %-8s rva %08X size %08X", name, sections[i].VirtualAddress, sections[i].Misc.VirtualSize);
+    }
+    return false;
+}
+
 // Looks for the title image once a second until it is there, then binds every feature once.
 void try_bind(float delta) {
     if (image_checked && (!image_supported || is_available(VICTORY_GAME_FEATURE_WORLD_CLOCK))) {
@@ -93,10 +140,8 @@ void try_bind(float delta) {
         if (!candidate) {
             return;
         }
-        const size_t size = host::title_size();
         image_checked = true;
-        if (size != expected_image_size) {
-            warn("unsupported title build (image size %08zX); every game feature is locked", size);
+        if (!title_layout_matches(candidate)) {
             return;
         }
         image_base = candidate;

@@ -16,7 +16,7 @@ It does not modify the title executable, the title archives, or Darner itself,
 and it contains no game files: you need your own copy. Single-player only.
 
 > Status: experimental research SDK. Gameplay bindings are tied to one title
-> build: image size `0x0B06D000`, build `6AF783D4`, Xbox Series `v1.0.2.1`.
+> build: build `6AF783D4` (the PE timestamp), Xbox Series `v1.0.2.1`.
 > Every binding is signature-checked at load time and locks itself if the
 > code does not match, instead of writing to the wrong place.
 

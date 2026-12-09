@@ -15,7 +15,22 @@ namespace game {
 
 // Base of the mapped title image; 0 until a supported image was found.
 extern uintptr_t image_base;
-constexpr size_t expected_image_size = 0x0B06D000;
+
+// The title build is recognised by its PE timestamp and the layout of the sections every RVA here
+// points into. The image size is not checked: depending on its settings the loader maps a larger
+// image (0x0B0A0000 instead of 0x0B06D000 was reported) with these three sections unchanged.
+constexpr uint32_t expected_timestamp = 0x6AF783D4;
+constexpr uint32_t built_image_size = 0x0B06D000; // the executable as built; for logs and fault reports only
+struct section_layout {
+    char name[8];
+    uint32_t rva;
+    uint32_t size; // VirtualSize
+};
+constexpr std::array<section_layout, 3> expected_sections = {{
+    {".text", 0x00001000, 0x05F3F966},
+    {".rdata", 0x05F41000, 0x008A0C0C},
+    {".data", 0x067E2000, 0x043EC398},
+}};
 
 // First bytes of a title function, read from the title executable. RIP-relative displacements are
 // position independent, so they match in memory. Nothing is called or hooked unless they match.
